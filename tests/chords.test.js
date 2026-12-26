@@ -225,3 +225,32 @@ test('arpegios sin bajo y melodía con notas de paso (un La sobre Do no es Lam)'
   assert.deepEqual(names, ['Do', 'Lam', 'Fa', 'Sol', 'Do', 'Lam', 'Fa', 'Sol']);
   assert.ok(r.chords.filter((c) => c.chord).length <= 9, 'sin cambios espurios');
 });
+
+test('Do con un La cantado encima sigue siendo Do (con y sin bajo)', async () => {
+  const beat = 60 / 94;
+  const GTR = { C: [48, 52, 55, 60, 64], Am: [45, 52, 57, 60, 64], G: [43, 47, 50, 55, 59, 67], Dm: [50, 57, 62, 65] };
+  const BASS = { C: 36, Am: 33, G: 31, Dm: 38 };
+  const song = [['C', [[69, 0, 3], [67, 3, 1]]], ['C', [[72, 0, 1], [69, 1, 3]]], ['Am', [[71, 0, 2], [69, 2, 2]]], ['Am', [[67, 0, 2], [64, 2, 2]]],
+    ['Dm', [[69, 0, 2], [65, 2, 2]]], ['G', [[69, 0, 2], [67, 2, 2]]], ['C', [[69, 0, 4]]], ['C', [[67, 0, 2], [64, 2, 2]]]];
+  for (const withBass of [true, false]) {
+    const all = [...song, ...song];
+    const out = new Float32Array(Math.ceil(all.length * 4 * beat * SR) + SR);
+    const tone = (m, t0, dur, amp, dec, harm) => {
+      const f = mf(m), n0 = Math.floor(t0 * SR), len = Math.floor(dur * SR);
+      for (let i = 0; i < len && n0 + i < out.length; i++) {
+        const t = i / SR, env = Math.exp(-dec * t) * Math.min(1, i / 60);
+        let v = 0; harm.forEach((a, k) => { v += a * Math.sin(2 * Math.PI * f * (k + 1) * t); });
+        out[n0 + i] += amp * env * v;
+      }
+    };
+    all.forEach(([ch, voz], b) => {
+      const t0 = b * 4 * beat;
+      for (let k = 0; k < 8; k++) GTR[ch].forEach((m, j) => tone(m, t0 + k * beat / 2 + j * 0.008, beat / 2, 0.035, 3, [1, 0.5, 0.33, 0.25, 0.2]));
+      if (withBass) for (let k = 0; k < 4; k++) tone(BASS[ch] + (k % 2 ? 12 : 0), t0 + k * beat, beat, 0.14, 2, [1, 0.6, 0.3]);
+      voz.forEach(([m, p, d]) => tone(m, t0 + p * beat, d * beat, 0.2, 0.6, [1, 0.7, 0.5, 0.3, 0.2, 0.1]));
+    });
+    const r = await analyzeSong(out, SR);
+    const names = r.chords.filter((c) => c.chord && c.end - c.start > 1.5).map((c) => chordName(c.chord).replace(/7$/, ''));
+    assert.deepEqual(names, ['Do', 'Lam', 'Rem', 'Sol', 'Do', 'Lam', 'Rem', 'Sol', 'Do'], withBass ? 'con bajo' : 'sin bajo');
+  }
+});

@@ -347,9 +347,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       const tr = song.transpose || 0;
       $('#chTr').textContent = tr > 0 ? `+${tr}` : String(tr);
       $('#chMeta').innerHTML = `<span class="chip">${keyName(r.key, notation(), tr)}</span>${r.bpm ? `<span class="chip">${r.bpm} BPM</span>` : ''}<span class="chip">${fmt(r.duration)}</span>${capo() ? `<span class="chip">Cejilla ${capo()}: formas mostradas</span>` : ''}`;
-      const pxPerSec = 22;
-      $('#chTimeline').innerHTML = segs.map((s, k) => `<button class="tl-chord${s.chord ? '' : ' nc'}${loop && s.start >= loop.start && s.end <= loop.end ? ' loop' : ''}" role="listitem" data-k="${k}" style="width:${Math.max(44, (s.end - s.start) * pxPerSec)}px">${s.chord ? label(s.chord) : '·'}</button>`).join('');
-      $('#chTimeline').querySelectorAll('.tl-chord').forEach((b) => (b.onclick = () => { audio.currentTime = segs[+b.dataset.k].start + 0.01; paintSong(); }));
+      buildTimeline(segs, r.duration);
       const uniq = [];
       for (const s of segs) if (s.chord && !uniq.some((u) => sameChord(u, s.chord))) uniq.push(s.chord);
       $('#chAll').innerHTML = uniq.map((c) => `<div class="chord-card"><b>${label(c)}</b>${diagram(shape(c), 84)}</div>`).join('') || '<span class="muted">No se detectaron acordes claros.</span>';
@@ -364,14 +362,83 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       $('#chSongDiagram').innerHTML = cur ? diagram(shape(cur), 120) : '';
       const tl = $('#chTimeline');
       tl.querySelectorAll('.tl-chord.on').forEach((b) => b.classList.remove('on'));
-      const btn = tl.querySelector(`[data-k="${i}"]`);
-      if (btn) {
-        btn.classList.add('on');
-        tl.scrollLeft = btn.offsetLeft - tl.clientWidth / 2 + btn.clientWidth / 2;
-      }
+      tl.querySelector(`[data-k="${i}"]`)?.classList.add('on');
+    }
+    placeHead(t);
+  }
+
+  // ---------- Línea de acordes con cabezal ----------
+  // Bloques a escala de tiempo (PX píxeles por segundo) y un cabezal que avanza con la música.
+  // Se puede desplazar con el dedo, la rueda/trackpad o arrastrando; tocar salta a ese momento.
+  const PX = 40, PAD = 16;
+  const tl = $('#chTimeline');
+  let userUntil = 0; // mientras el usuario mira otra parte, no se recoloca sola
+  let drag = null;
+
+  function buildTimeline(segs, dur) {
+    const ticks = [];
+    for (let t = 0; t <= dur; t += 5) {
+      ticks.push(`<span class="tl-tick${t % 10 === 0 ? ' major' : ''}" style="left:${PAD + t * PX}px">${t % 10 === 0 ? fmt(t) : ''}</span>`);
+    }
+    tl.innerHTML = `<div class="tl-track" style="width:${PAD * 2 + dur * PX}px">
+      ${segs.map((s, k) => `<button class="tl-chord${s.chord ? '' : ' nc'}${loop && s.start >= loop.start && s.end <= loop.end ? ' loop' : ''}" role="listitem" data-k="${k}"
+        style="left:${PAD + s.start * PX}px;width:${Math.max(2, (s.end - s.start) * PX - 3)}px" aria-label="${s.chord ? label(s.chord) : 'Sin acorde'} en ${fmt(s.start)}" tabindex="-1">${s.chord ? label(s.chord) : ''}</button>`).join('')}
+      <div class="tl-ruler">${ticks.join('')}</div>
+      <div class="tl-head" id="chHead"></div>
+    </div>`;
+    lastIdx = -1;
+    placeHead(audio.currentTime || 0, true);
+  }
+
+  function placeHead(t, force = false) {
+    const head = $('#chHead');
+    if (!head) return;
+    const x = PAD + t * PX;
+    head.style.transform = `translateX(${x}px)`;
+    if (force || performance.now() > userUntil) {
+      const want = x - tl.clientWidth * 0.35;
+      if (force || Math.abs(tl.scrollLeft - want) > 2) tl.scrollLeft = want;
     }
   }
+
+  const seekTo = (clientX) => {
+    const track = tl.querySelector('.tl-track');
+    if (!track || !song) return;
+    const t = Math.max(0, Math.min(song.result.duration - 0.05, (clientX - track.getBoundingClientRect().left - PAD) / PX));
+    audio.currentTime = t;
+    userUntil = 0;
+    paintSong();
+    placeHead(t, true);
+  };
+  const userIsLooking = () => { userUntil = performance.now() + 3500; };
+  tl.addEventListener('wheel', (e) => {
+    userIsLooking();
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tl.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+  tl.addEventListener('touchstart', userIsLooking, { passive: true });
+  tl.addEventListener('scroll', () => { if (drag || performance.now() < userUntil) userIsLooking(); }, { passive: true });
+  tl.addEventListener('pointerdown', (e) => {
+    userIsLooking();
+    drag = { x: e.clientX, left: tl.scrollLeft, moved: false, mouse: e.pointerType === 'mouse' };
+    if (drag.mouse) tl.setPointerCapture(e.pointerId);
+  });
+  tl.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 5) drag.moved = true;
+    if (drag.mouse && drag.moved) { tl.scrollLeft = drag.left - dx; userIsLooking(); }
+  });
+  const endDrag = (e) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (!d.moved && e.type === 'pointerup') seekTo(e.clientX); // un toque sin arrastrar: saltar ahí
+  };
+  tl.addEventListener('pointerup', endDrag);
+  tl.addEventListener('pointercancel', endDrag);
+
   audio.addEventListener('seeked', () => paintSong());
+  audio.addEventListener('timeupdate', () => { if (audio.paused) paintSong(); });
 
   return {
     onShow() {

@@ -93,14 +93,16 @@ export function chromaFromPeaks(peaks, tuning = 0) {
   for (const { m } of peaks) if (m > maxM) maxM = m;
   // nota más grave con cierta presencia: en arpegios y sin bajo suele ser la raíz
   let fLow = Infinity;
-  for (const { f, m } of peaks) if (m >= 0.15 * maxM && f < fLow) fLow = f;
+  for (const { f, m } of peaks) if (m >= 0.05 * maxM && f < fLow) fLow = f;
   for (const { f, m } of peaks) {
     const midi = 69 + 12 * Math.log2(f / 440) - tuning / 100;
     const pc = ((Math.round(midi) % 12) + 12) % 12;
     const w = Math.sqrt(m);
     energy += m * m;
     if (f < 1800) chroma[pc] += w * bandWeight(f);
-    if (f < 260 || (fLow < 600 && f <= fLow * 1.12)) bass[pc] += w;
+    // la nota más grave cuenta doble; el resto del grave, algo menos
+    if (fLow < 600 && f <= fLow * 1.12) bass[pc] += 2 * w;
+    else if (f < 260) bass[pc] += 0.6 * w;
   }
   return { chroma, bass, energy };
 }
@@ -139,10 +141,14 @@ export function inKey(ch, key) {
 export function chordScores({ chroma, bass }, key = null, keyBonus = 0.045) {
   const c = norm(chroma), b = norm(bass);
   const bSum = b.reduce((s, x) => s + x, 0);
+  // Peso del bajo según lo claro que suene: si una nota domina el grave, decide la raíz.
+  // Así un La cantado sobre un Do (La-Do-Mi-Sol, idéntico a Lam7) no gana al Do si el bajo hace Do.
+  const conc = bSum > 0 ? Math.max(...b) / bSum : 0;
+  const bassW = 0.12 + 0.3 * conc;
   return TEMPLATES.map((t) => {
     let s = 0;
     for (let i = 0; i < 12; i++) s += c[i] * t.v[i];
-    const bassBoost = bSum > 0 ? 0.16 * b[t.root] : 0;
+    const bassBoost = bSum > 0 ? bassW * b[t.root] : 0;
     // Los disminuidos son cromáticos de paso (llevan a un acorde medio tono arriba):
     // reciben medio empujón aunque no sean de la tonalidad, para no perder siempre.
     const keyBoost = !key ? 0 : inKey(t, key) ? keyBonus : t.type === 'dim7' || t.type === 'dim' ? keyBonus * 0.6 : 0;
@@ -373,6 +379,23 @@ export function estimateTempo(onset, hop) {
   return { bpm: Math.round(best.bpm), beats };
 }
 
+/**
+ * Revisa cada tramo entero: si es una cuatriada (7, maj7, m7) y su triada encaja casi igual
+ * con todas las notas del tramo, se queda la triada. Una nota de la melodía que coincide con
+ * la séptima (un Do cantado sobre Rem) no convierte el acorde en Rem7; una séptima que suena
+ * en todo el acorde, sí.
+ */
+export function simplifySegments(segs, frames, hop, key = null, margin = 0.025) {
+  return segs.map((sg) => {
+    if (!sg.chord || !SIMPLER[sg.chord.type]) return sg;
+    const [agg] = groupFrames(frames, hop, [sg.start, sg.end]);
+    const sc = chordScores(agg, key);
+    const simple = SIMPLER[sg.chord.type];
+    const full = sc[templateIndex(sg.chord.root, sg.chord.type)], tri = sc[templateIndex(sg.chord.root, simple)];
+    return tri >= full - margin ? { ...sg, chord: { ...sg.chord, type: simple } } : sg;
+  });
+}
+
 /** Límites de los tramos de análisis: los pulsos (subdivididos si son lentos) o cada 0,5 s. */
 export function beatBounds(beats, duration) {
   let b = beats && beats.length >= 4 ? [...beats] : null;
@@ -427,7 +450,7 @@ export function snapToBeats(segs, beats) {
  * @param {(p:number)=>void} [onProgress]
  */
 /** Versión del análisis de canciones: si sube, las canciones guardadas ofrecen volver a analizarse. */
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 
 export async function analyzeSong(x, sr, onProgress = () => {}) {
   const N = sr > 30000 ? 8192 : 4096, hop = N / 2;
@@ -480,5 +503,6 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
     key = refined;
     chords = decode(key);
   }
+  chords = simplifySegments(chords, frames, hopS, key);
   return { version: ANALYSIS_VERSION, duration: x.length / sr, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
 }

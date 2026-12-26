@@ -487,15 +487,31 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
 .nn-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
 .nn-next { text-align: left; }
 .chord-next { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; color: var(--muted); line-height: 1.1; }
-.ch-timeline { display: flex; gap: 3px; overflow-x: auto; padding: 14px var(--gutter); scroll-behavior: smooth; scrollbar-width: none; margin-top: 8px; }
-.ch-timeline::-webkit-scrollbar { display: none; }
-.tl-chord {
-  flex: none; height: 52px; min-width: 44px; border: 0; border-radius: 8px; background: var(--surface); color: var(--text);
-  font-weight: 800; font-size: 15px; padding: 0 10px; cursor: pointer; text-align: left; position: relative; overflow: hidden;
+.ch-timeline {
+  position: relative; overflow-x: auto; overflow-y: hidden; margin-top: 10px; padding: 0 0 6px;
+  scroll-behavior: auto; overscroll-behavior-x: contain; cursor: grab; touch-action: pan-x;
+  scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent;
 }
-.tl-chord.nc { color: var(--dim); background: transparent; outline: 1px solid var(--surface-2); outline-offset: -1px; }
-.tl-chord.on { background: var(--text); color: var(--bg); }
+.ch-timeline:active { cursor: grabbing; }
+.ch-timeline::-webkit-scrollbar { height: 6px; }
+.ch-timeline::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 3px; }
+.tl-track { position: relative; height: 84px; margin-right: 60vw; }
+.tl-chord {
+  position: absolute; top: 6px; height: 50px; border: 0; border-radius: 7px; background: var(--surface); color: var(--text);
+  font-weight: 800; font-size: 15px; padding: 0 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: clip;
+  cursor: inherit; -webkit-user-select: none; user-select: none;
+}
+.tl-chord.nc { background: transparent; box-shadow: inset 0 0 0 1px var(--surface-2); }
+.tl-chord.on { background: var(--surface-3); }
 .tl-chord.loop { box-shadow: inset 0 -3px 0 var(--accent); }
+.tl-ruler { position: absolute; left: 0; right: 0; top: 60px; height: 20px; pointer-events: none; }
+.tl-tick { position: absolute; top: 0; height: 6px; border-left: 1px solid var(--surface-3); }
+.tl-tick.major { height: 8px; border-left-color: var(--dim); font-size: 10.5px; font-weight: 600; color: var(--dim); padding: 7px 0 0 3px; line-height: 1; font-variant-numeric: tabular-nums; }
+.tl-head {
+  position: absolute; top: 0; left: 0; width: 2px; height: 62px; margin-left: -1px; background: var(--accent); border-radius: 1px;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; will-change: transform;
+}
+.tl-head::before { content: ""; position: absolute; top: -2px; left: -5px; width: 12px; height: 8px; border-radius: 2px; background: var(--accent); }
 .ch-audio { width: 100%; height: 40px; margin-top: 6px; color-scheme: dark; }
 .ch-controls { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; margin-top: 12px; }
 .ch-controls .pill-select { padding-right: 28px; }
