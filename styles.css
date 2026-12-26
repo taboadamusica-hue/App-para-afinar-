@@ -459,7 +459,9 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
 .piano-svg .pk-on { fill: var(--accent); }
 .chord-history { display: flex; gap: 8px; flex-wrap: wrap; }
 .chord-chip { padding: 8px 14px; border-radius: 10px; background: var(--surface); font-weight: 800; font-size: 17px; }
-.chord-chip:first-child { background: var(--surface-3); }
+.chord-chip.now { background: var(--surface-3); }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.section-head .btn { height: 32px; padding: 0 12px; font-size: 13px; }
 
 .file-drop {
   display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; cursor: pointer;

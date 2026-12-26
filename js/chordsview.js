@@ -52,14 +52,16 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     if (r.changed || !sameChord(runner, lv.runnerUp)) {
       if (r.changed) {
         // mismo acorde con otro matiz (Lam → Lam7): se corrige, no cuenta como cambio
-        if (sameFamily(r.chord, lv.current) && lv.history.length) lv.history[0] = r.chord;
-        else { lv.history.unshift(r.chord); lv.history = lv.history.slice(0, 10); }
+        // en orden de aparición: cada acorde nuevo se añade al final
+        if (sameFamily(r.chord, lv.current) && lv.history.length) lv.history[lv.history.length - 1] = r.chord;
+        else { lv.history.push(r.chord); if (lv.history.length > 60) lv.history.shift(); }
         lv.current = r.chord;
       }
       lv.runnerUp = runner;
       paintLive();
     }
   }
+  $('#chClear').onclick = () => { lv.history = []; paintLive(); };
   function paintLive() {
     const ch = lv.current;
     $('#chNow').textContent = ch ? chordName(ch, notation()) : '–';
@@ -69,7 +71,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       : engine.running ? 'Escuchando… toca o canta un acorde' : 'Activa el micro y toca un acorde';
     $('#chDiagram').innerHTML = ch ? diagram(ch, 120) : '';
     $('#chHistory').innerHTML = lv.history.length
-      ? lv.history.map((c) => `<span class="chord-chip">${chordName(c, notation())}</span>`).join('')
+      ? lv.history.map((c, i) => `<span class="chord-chip${i === lv.history.length - 1 && lv.current ? ' now' : ''}">${chordName(c, notation())}</span>`).join('')
       : '<span class="muted">Aún no hay acordes</span>';
   }
 
