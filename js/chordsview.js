@@ -260,8 +260,9 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     if (!song?.audio) return toast('Esta canción no tiene audio guardado.');
     const btns = [$('#chReanalyze'), $('#chOldBtn')];
     btns.forEach((b) => (b.disabled = true));
-    const btn = $('#chReanalyze');
-    const ui = { start() {}, done() {}, status() {}, progress(p) { btn.textContent = `Analizando… ${Math.round(p * 100)} %`; } };
+    const label = $('#chReanalyze span');
+    label.textContent = 'Analizando…';
+    const ui = { start() {}, done() {}, status() {}, progress(p) { label.textContent = `Analizando… ${Math.round(p * 100)} %`; } };
     try {
       const result = await analyzeBlob(song.audio, ui);
       const rec = { ...song, result, date: Date.now() }; // conserva tono, cejilla y nombre
@@ -272,7 +273,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       console.error(err);
       toast('No se pudo volver a analizar.');
     } finally {
-      $('#chReanalyze').textContent = 'Volver a analizar';
+      $('#chReanalyze span').textContent = 'Volver a analizar';
       btns.forEach((b) => (b.disabled = false));
     }
   }
