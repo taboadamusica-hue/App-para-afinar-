@@ -1,5 +1,5 @@
 // Service worker: funciona sin conexión.
-const CACHE = 'musicman-v6';
+const CACHE = 'musicman-v7';
 const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'privacy.html', 'support.html', 'fonts/figtree-latin.woff2',
   'js/app.js', 'js/pitch.js', 'js/analysis.js', 'js/audio.js', 'js/db.js', 'js/draw.js', 'js/tracker.js', 'js/fft.js', 'js/chords.js', 'js/chordshapes.js', 'js/chordsview.js', 'js/metronome.js', 'js/metroview.js', 'js/native.js'];
 

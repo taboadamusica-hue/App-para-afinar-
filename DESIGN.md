@@ -182,6 +182,10 @@ Eje logarítmico con rejilla en superficie de lienzo; curva azul con relleno deg
 ### Rollo de piano (componente propio)
 Filas por semitono (las notas de la escala, teñidas de verde), bloques de nota coloreados según su error en cents, la nota correcta en línea discontinua, la curva de tono en azul y el cursor de reproducción en blanco.
 
+## Icono
+
+**Onda M:** una M trazada como la curva de tono, en menta (#4ade9a) sobre el fondo de la app (#0e0e10), que termina en un punto blanco: la nota ya afinada. Fuente: `icons/app-icon.svg` (cuadrado, para iOS) e `icons/icon.svg` (con esquinas, para la web). Nunca se usa con letras caligráficas ni como logotipo de texto.
+
 ## Do's and Don'ts
 
 ### Do:

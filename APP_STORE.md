@@ -9,7 +9,7 @@ Guía paso a paso y textos listos para copiar. La parte técnica ya está prepar
   - Solo iPhone, solo en vertical, modo oscuro, iOS 16 o posterior.
   - Permiso de micrófono con su explicación en español.
   - Declarado que la app no usa cifrado propio, así que no te preguntará por la exportación en cada subida.
-- **Icono** de 1024×1024 sin transparencia y **pantalla de arranque**.
+- **Icono «Onda M»** de 1024×1024 sin transparencia y **pantalla de arranque**.
 - **Toques nativos:**
   - vibración al afinar una cuerda, al grabar, en el Tap del metrónomo y al terminar la prueba de rango;
   - sin el rebote elástico de las webs ni los menús de copiar.
