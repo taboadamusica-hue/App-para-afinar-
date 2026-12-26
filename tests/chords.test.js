@@ -254,3 +254,32 @@ test('Do con un La cantado encima sigue siendo Do (con y sin bajo)', async () =>
     assert.deepEqual(names, ['Do', 'Lam', 'Rem', 'Sol', 'Do', 'Lam', 'Rem', 'Sol', 'Do'], withBass ? 'con bajo' : 'sin bajo');
   }
 });
+
+test('riffs: la raíz que repite el riff manda (Do, no Lam7; Fa, no Rem7)', async () => {
+  const e8 = 60 / 110 / 2;
+  const RIFFS = {
+    power: (r) => [[r, r + 7, r + 12], [r, r + 7, r + 12], [r + 12], [r + 9], [r, r + 7, r + 12], [r + 10], [r + 9], [r + 7]],
+    walk: (r) => [[r], [r + 4], [r + 7], [r + 9], [r + 10], [r + 9], [r + 7], [r + 4]],
+  };
+  const roots = [36, 36, 41, 41, 43, 41, 36, 36]; // Do Do Fa Fa Sol Fa Do Do (graves)
+  for (const kind of ['power', 'walk']) {
+    const out = new Float32Array(Math.ceil(roots.length * 2 * 8 * e8 * SR) + SR);
+    let t = 0;
+    const tone = (m, t0, dur) => {
+      const f = mf(m), n0 = Math.floor(t0 * SR), len = Math.floor(dur * SR);
+      for (let i = 0; i < len && n0 + i < out.length; i++) {
+        const tt = i / SR, env = Math.exp(-3 * tt) * Math.min(1, i / 40);
+        let v = 0; [1, 0.7, 0.5, 0.35, 0.25, 0.15].forEach((a, k) => { v += a * Math.sin(2 * Math.PI * f * (k + 1) * tt); });
+        out[n0 + i] += 0.12 * env * v;
+      }
+    };
+    for (const r of roots) for (let bar = 0; bar < 2; bar++) for (const ns of RIFFS[kind](r)) { ns.forEach((m) => tone(m, t, e8 * 1.1)); t += e8; }
+    const res = await analyzeSong(out.subarray(0, Math.floor((t + 0.3) * SR)), SR);
+    const long = res.chords.filter((c) => c.chord && c.end - c.start > 2.5).map((c) => chordName(c.chord));
+    for (const c of res.chords) {
+      if (!c.chord || c.end - c.start < 1.5) continue;
+      assert.ok(!['Lam', 'Lam7', 'Rem', 'Rem7'].includes(chordName(c.chord)), `${kind}: ${chordName(c.chord)} en ${c.start.toFixed(1)} s`);
+    }
+    assert.ok(long.includes('Do') && long.includes('Fa'), kind);
+  }
+});

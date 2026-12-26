@@ -341,7 +341,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     if (!song) return;
     const r = song.result;
     const segs = r.chords;
-    const t = audio.currentTime || 0;
+    const t = smoothTime();
     const i = currentIndex(t);
     if (full) {
       const tr = song.transpose || 0;
@@ -365,6 +365,20 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       tl.querySelector(`[data-k="${i}"]`)?.classList.add('on');
     }
     placeHead(t);
+  }
+
+  // ---------- Reloj suave de reproducción ----------
+  // audio.currentTime se actualiza a trompicones (en Safari ~4 veces/s). En cada fotograma se
+  // estima la posición con el reloj de alta precisión y se corrige suavemente con la real.
+  const clock = { raw: -1, base: 0, at: 0, shown: 0 };
+  function smoothTime() {
+    const raw = audio.currentTime || 0, now = performance.now();
+    if (audio.paused) { Object.assign(clock, { raw, base: raw, at: now, shown: raw }); return raw; }
+    if (raw !== clock.raw) { clock.raw = raw; clock.base = raw; clock.at = now; }
+    const est = clock.base + ((now - clock.at) / 1000) * (audio.playbackRate || 1);
+    // nunca ir hacia atrás por una corrección pequeña; los saltos grandes (buscar) se aplican tal cual
+    clock.shown = Math.abs(est - clock.shown) > 0.5 || est >= clock.shown ? est : clock.shown;
+    return clock.shown;
   }
 
   // ---------- Línea de acordes con cabezal ----------
@@ -394,10 +408,11 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     const head = $('#chHead');
     if (!head) return;
     const x = PAD + t * PX;
-    head.style.transform = `translateX(${x}px)`;
+    head.style.transform = `translate3d(${x}px,0,0)`;
     if (force || performance.now() > userUntil) {
-      const want = x - tl.clientWidth * 0.35;
-      if (force || Math.abs(tl.scrollLeft - want) > 2) tl.scrollLeft = want;
+      // desplazamiento continuo (con decimales) para que la línea avance sin saltos
+      const want = Math.max(0, x - tl.clientWidth * 0.35);
+      if (force || Math.abs(tl.scrollLeft - want) > 0.25) tl.scrollLeft = want;
     }
   }
 
@@ -407,6 +422,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     const t = Math.max(0, Math.min(song.result.duration - 0.05, (clientX - track.getBoundingClientRect().left - PAD) / PX));
     audio.currentTime = t;
     userUntil = 0;
+    Object.assign(clock, { raw: t, base: t, at: performance.now(), shown: t });
     paintSong();
     placeHead(t, true);
   };

@@ -17,6 +17,9 @@ export const CHORD_TYPES = {
   dim7: { iv: [0, 3, 6, 9], suffix: { latin: 'dim7', english: 'dim7' }, cost: 0.015 },
   m7b5: { iv: [0, 3, 6, 10], suffix: { latin: 'm7♭5', english: 'm7♭5' }, cost: 0.025 },
   aug: { iv: [0, 4, 8], suffix: { latin: 'aug', english: 'aug' }, cost: 0.06 },
+  // acordes típicos de riffs: quinta (power chord, sin tercera) y sexta (Do-Mi-Sol-La)
+  '5': { iv: [0, 7], suffix: { latin: '5', english: '5' }, cost: 0.05 },
+  '6': { iv: [0, 4, 7, 9], suffix: { latin: '6', english: '6' }, cost: 0.02 },
 };
 const ROOTS = {
   latin: ['Do', 'Do#', 'Re', 'Mib', 'Mi', 'Fa', 'Fa#', 'Sol', 'Lab', 'La', 'Sib', 'Si'],
@@ -92,8 +95,15 @@ export function chromaFromPeaks(peaks, tuning = 0) {
   let energy = 0, maxM = 0;
   for (const { m } of peaks) if (m > maxM) maxM = m;
   // nota más grave con cierta presencia: en arpegios y sin bajo suele ser la raíz
+  // Una nota real trae armónicos (2f o 3f); los picos sueltos de los cortes entre notas, no.
+  // Y un fundamental real no es mucho más débil que su armónico: si lo es, es un pico fantasma
+  // una octava por debajo de una nota real (error de octava).
+  const realNote = (f0, m0) => peaks.some(({ f, m }) => m >= 0.02 * maxM && m0 >= 0.3 * m
+    && (Math.abs(f / (2 * f0) - 1) < 0.03 || Math.abs(f / (3 * f0) - 1) < 0.03));
   let fLow = Infinity;
-  for (const { f, m } of peaks) if (m >= 0.05 * maxM && f < fLow) fLow = f;
+  // por debajo de 60 Hz la resolución no da y aparecen golpes de ataque: las notas más graves
+  // del bajo se reconocen igualmente por su octava (misma nota)
+  for (const { f, m } of peaks) if (f >= 60 && m >= 0.05 * maxM && f < fLow && realNote(f, m)) fLow = f;
   for (const { f, m } of peaks) {
     const midi = 69 + 12 * Math.log2(f / 440) - tuning / 100;
     const pc = ((Math.round(midi) % 12) + 12) % 12;
@@ -104,7 +114,8 @@ export function chromaFromPeaks(peaks, tuning = 0) {
     if (fLow < 600 && f <= fLow * 1.12) bass[pc] += 2 * w;
     else if (f < 260) bass[pc] += 0.6 * w;
   }
-  return { chroma, bass, energy };
+  const lowPc = fLow < 600 ? ((Math.round(69 + 12 * Math.log2(fLow / 440) - tuning / 100) % 12) + 12) % 12 : -1;
+  return { chroma, bass, energy, lowF: fLow < 600 ? fLow : Infinity, lowPc };
 }
 
 /** Cromagrama de un espectro de magnitudes lineales. Devuelve {chroma, bass, energy, peaks}. */
@@ -124,8 +135,8 @@ const norm = (v) => { const n = Math.hypot(...v); return n > 0 ? v.map((x) => x 
 
 // Acordes propios de cada tonalidad (grado → tipos que encajan)
 const DIATONIC = {
-  major: { 0: ['maj', 'maj7', 'sus2', 'sus4'], 2: ['min', 'm7'], 4: ['min', 'm7'], 5: ['maj', 'maj7', 'sus2'], 7: ['maj', '7', 'sus4'], 9: ['min', 'm7'], 11: ['dim', 'm7b5', 'dim7'] },
-  minor: { 0: ['min', 'm7'], 2: ['dim', 'm7b5'], 3: ['maj', 'maj7'], 5: ['min', 'm7'], 7: ['min', 'maj', '7'], 8: ['maj', 'maj7'], 10: ['maj', '7'], 11: ['dim', 'dim7'] },
+  major: { 0: ['maj', 'maj7', 'sus2', 'sus4', '5', '6', '7'], 2: ['min', 'm7', '5'], 4: ['min', 'm7', '5'], 5: ['maj', 'maj7', 'sus2', '5', '6', '7'], 7: ['maj', '7', 'sus4', '5', '6'], 9: ['min', 'm7', '5'], 11: ['dim', 'm7b5', 'dim7'] },
+  minor: { 0: ['min', 'm7', '5'], 2: ['dim', 'm7b5'], 3: ['maj', 'maj7', '5'], 5: ['min', 'm7', '5'], 7: ['min', 'maj', '7', '5'], 8: ['maj', 'maj7', '5'], 10: ['maj', '7', '5'], 11: ['dim', 'dim7'] },
 };
 /** ¿El acorde pertenece a la tonalidad {root, mode}? */
 export function inKey(ch, key) {
@@ -213,7 +224,7 @@ export class ChordTracker {
     return { chord: tpl(this.current), changed, runnerUp: tpl(rival), margin: (this.alpha[this.current] - this.alpha[rival]) / this.sharpness };
   }
 }
-const SIMPLER = { '7': 'maj', maj7: 'maj', m7: 'min' };
+const SIMPLER = { '7': 'maj', maj7: 'maj', m7: 'min', '6': 'maj', '5': 'maj' };
 /**
  * Si el mejor acorde es una cuatriada y su triada puntúa casi igual, devuelve la triada.
  * Evita «séptimas fantasma» en los cambios de acorde, cuando aún suena el anterior.
@@ -272,7 +283,7 @@ export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14,
 }
 
 // Familias: mismo acorde con distinto «matiz» (séptima, suspensión…)
-const FAMILY = { maj: 'M', '7': 'M', maj7: 'M', sus2: 'M', sus4: 'M', aug: 'A', min: 'm', m7: 'm', dim: 'd', dim7: 'd', m7b5: 'd' };
+const FAMILY = { maj: 'M', '7': 'M', maj7: 'M', sus2: 'M', sus4: 'M', '5': 'M', '6': 'M', aug: 'A', min: 'm', m7: 'm', dim: 'd', dim7: 'd', m7b5: 'd' };
 /** ¿Son el mismo acorde salvo el matiz? (Lam y Lam7, Sol y Sol7, Sidim y Sidim7…) */
 export const sameFamily = (a, b) => !!a && !!b && a.root === b.root && FAMILY[a.type] === FAMILY[b.type];
 
@@ -379,6 +390,30 @@ export function estimateTempo(onset, hop) {
   return { bpm: Math.round(best.bpm), beats };
 }
 
+/** Une los tramos más cortos que `minDur` al vecino más largo (y fusiona acordes iguales contiguos). */
+export function mergeShortSegments(segs, minDur) {
+  let out = segs.map((sg) => ({ ...sg }));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < out.length; i++) {
+      const sg = out[i];
+      if (sg.end - sg.start >= minDur || out.length < 2) continue;
+      const prev = out[i - 1], next = out[i + 1];
+      const into = !prev ? next : !next ? prev : (prev.end - prev.start >= next.end - next.start ? prev : next);
+      if (into === prev) prev.end = sg.end; else next.start = sg.start;
+      out.splice(i, 1);
+      changed = true;
+      break;
+    }
+    // acordes iguales seguidos: uno solo
+    for (let i = 1; i < out.length; i++) {
+      if (sameChord(out[i - 1].chord, out[i].chord)) { out[i - 1].end = out[i].end; out.splice(i, 1); i--; changed = true; }
+    }
+  }
+  return out;
+}
+
 /**
  * Revisa cada tramo entero: si es una cuatriada (7, maj7, m7) y su triada encaja casi igual
  * con todas las notas del tramo, se queda la triada. Una nota de la melodía que coincide con
@@ -390,7 +425,10 @@ export function simplifySegments(segs, frames, hop, key = null, margin = 0.025) 
     if (!sg.chord || !SIMPLER[sg.chord.type]) return sg;
     const [agg] = groupFrames(frames, hop, [sg.start, sg.end]);
     const sc = chordScores(agg, key);
-    const simple = SIMPLER[sg.chord.type];
+    let simple = SIMPLER[sg.chord.type];
+    // una quinta (power chord) no dice si es mayor o menor: la que encaje en la tonalidad
+    if (sg.chord.type === '5' && key && !inKey({ root: sg.chord.root, type: 'maj' }, key) && inKey({ root: sg.chord.root, type: 'min' }, key)) simple = 'min';
+    if (sg.chord.type === '5' || sg.chord.type === '6') return { ...sg, chord: { ...sg.chord, type: simple } }; // en cancionero: Do
     const full = sc[templateIndex(sg.chord.root, sg.chord.type)], tri = sc[templateIndex(sg.chord.root, simple)];
     return tri >= full - margin ? { ...sg, chord: { ...sg.chord, type: simple } } : sg;
   });
@@ -412,19 +450,49 @@ export function beatBounds(beats, duration) {
   return b;
 }
 
-/** Suma los cromagramas de los tramos [bounds[i], bounds[i+1]) (frames separados `hop` s). */
-export function groupFrames(frames, hop, bounds) {
+/**
+ * Suma los cromagramas de los tramos [bounds[i], bounds[i+1]) (frames separados `hop` s).
+ * Además busca la nota más grave de cada tramo y la de su contexto (`ctx` tramos a cada lado):
+ * en un riff de notas sueltas cada pulso tiene una nota grave distinta, pero el riff siempre
+ * vuelve a la misma nota más grave, que es la raíz que oye un músico.
+ */
+export function groupFrames(frames, hop, bounds, ctxSeconds = 1.2) {
   const out = [];
   for (let i = 0; i < bounds.length - 1; i++) {
     const chroma = new Float64Array(12), bass = new Float64Array(12);
     let energy = 0, n = 0;
+    const lows = [];
     const f0 = Math.floor(bounds[i] / hop), f1 = Math.max(f0 + 1, Math.floor(bounds[i + 1] / hop));
     for (let f = f0; f < f1 && f < frames.length; f++) {
       const fr = frames[f];
       for (let k = 0; k < 12; k++) { chroma[k] += fr.chroma[k]; bass[k] += fr.bass[k]; }
       energy += fr.energy; n++;
+      if (Number.isFinite(fr.lowF)) lows.push(fr);
     }
-    out.push({ chroma, bass, energy: n ? energy / n : 0 });
+    // votos de este tramo para la raíz: cada instante vota por su nota más grave,
+    // y las notas más graves votan con más fuerza
+    const votes = new Float64Array(12);
+    for (const fr of lows) votes[fr.lowPc] += (60 / fr.lowF) ** 4;
+    let lowPc = -1, best = 0;
+    for (let k = 0; k < 12; k++) if (votes[k] > best) { best = votes[k]; lowPc = k; }
+    out.push({ chroma, bass, energy: n ? energy / n : 0, votes, lowPc });
+  }
+  for (let i = 0; i < out.length; i++) {
+    const mid = (bounds[i] + bounds[i + 1]) / 2;
+    const tally = new Float64Array(12);
+    for (let j = 0; j < out.length; j++) {
+      const mj = (bounds[j] + bounds[j + 1]) / 2;
+      if (Math.abs(mj - mid) > ctxSeconds) continue;
+      // el tramo propio pesa algo más que los vecinos (evita arrastrar la raíz del acorde anterior)
+      const w = j === i ? 1.5 : 1;
+      for (let k = 0; k < 12; k++) tally[k] += w * out[j].votes[k];
+    }
+    let pc = -1, best = 0;
+    for (let k = 0; k < 12; k++) if (tally[k] > best) { best = tally[k]; pc = k; }
+    if (pc >= 0) {
+      const g = out[i].bass, mx = Math.max(...g, 1e-9);
+      g[pc] += 2.5 * mx;
+    }
   }
   return out;
 }
@@ -450,7 +518,7 @@ export function snapToBeats(segs, beats) {
  * @param {(p:number)=>void} [onProgress]
  */
 /** Versión del análisis de canciones: si sube, las canciones guardadas ofrecen volver a analizarse. */
-export const ANALYSIS_VERSION = 3;
+export const ANALYSIS_VERSION = 4;
 
 export async function analyzeSong(x, sr, onProgress = () => {}) {
   const N = sr > 30000 ? 8192 : 4096, hop = N / 2;
@@ -504,5 +572,8 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
     chords = decode(key);
   }
   chords = simplifySegments(chords, frames, hopS, key);
+  // un acorde de menos de un pulso entre dos cambios suele ser el roce de la transición
+  const beatLen = tempo ? 60 / tempo.bpm : 0.5;
+  chords = mergeShortSegments(chords, Math.max(0.6, beatLen * 1.1));
   return { version: ANALYSIS_VERSION, duration: x.length / sr, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
 }
