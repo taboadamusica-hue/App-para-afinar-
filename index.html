@@ -146,7 +146,7 @@
 
         <div id="chPlayer" hidden>
           <div class="ch-head">
-            <div class="ch-title-wrap"><h2 id="chTitle" class="ch-title"></h2><div id="chMeta" class="ch-meta"></div></div>
+            <div class="ch-title-wrap"><h2 id="chTitle" class="ch-title"></h2><div id="chMeta" class="ch-meta"></div><div id="chOld" class="ch-old" hidden>Analizada con una versión anterior. <button id="chOldBtn" class="link-btn">Volver a analizar</button> para mejorar los acordes.</div></div>
             <button id="chClose" class="icon-btn" aria-label="Volver a la lista"><svg><use href="#i-back"/></svg></button>
           </div>
           <div class="chord-stage chord-stage-song">
@@ -172,7 +172,7 @@
           </div>
           <h3 class="section-title">Acordes de la canción</h3>
           <div id="chAll" class="chord-grid"></div>
-          <div class="btn-row"><button id="chDelete" class="btn btn-dark danger">Eliminar de la biblioteca</button></div>
+          <div class="btn-row"><button id="chReanalyze" class="btn btn-dark">Volver a analizar</button><button id="chDelete" class="btn btn-dark danger">Eliminar de la biblioteca</button></div>
           <p class="fineprint">Reconocimiento automático: acierta bien con acordes claros y puede confundir acordes parecidos (por ejemplo Lam y Do) en mezclas densas. Usa el oído como juez final.</p>
         </div>
       </div>

@@ -21,6 +21,7 @@ Tu músico de bolsillo: **profesor de canto**, **afinador de guitarra**, **recon
 - **Archivo**: elige un archivo de audio del móvil y obtén sus acordes en el tiempo, la tonalidad y el tempo (BPM). Reproductor con acorde actual y siguiente, línea de acordes desplazable (toca para saltar), cambio de tono, cejilla (muestra las formas a tocar), velocidad lenta sin cambiar el tono, bucle de un tramo y todos los acordes de la canción con su diagrama. Se guardan en una biblioteca.
 - Reconoce mayores, menores, séptimas, maj7, m7, sus2, sus4, disminuidos (dim, dim7 y semidisminuido m7♭5) y aumentados.
 - Estabilidad: cada acorde se mantiene un tiempo mínimo y solo cambia cuando el nuevo gana con claridad; los cambios de matiz (Lam → Lam7) corrigen el acorde en vez de sumar otro. Si duda, muestra la alternativa.
+- Al analizar canciones decide por pulsos (los arpegios cuentan como acorde y las notas de la melodía no lo cambian) y usa la nota más grave como pista de la raíz aunque no haya bajo. Las canciones analizadas con una versión anterior ofrecen «Volver a analizar».
 - Compensa grabaciones que no están afinadas a La 440 y deduce la tonalidad también por los acordes (tónica, dominante). Todo se analiza en el propio dispositivo.
 
 ### Metrónomo

@@ -1,5 +1,5 @@
 // Pantalla «Acordes»: tocar en vivo, escuchar una canción por el micro y analizar archivos.
-import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, detectKey, keyFromChords, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js';
+import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, ANALYSIS_VERSION, detectKey, keyFromChords, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js';
 import { guitarSvg, pianoSvg } from './chordshapes.js';
 
 export function initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive }) {
@@ -98,11 +98,18 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     document.querySelectorAll('[data-chsong]').forEach((b) => (b.onclick = async () => openSong(await db.get('chordsongs', b.dataset.chsong))));
   }
 
-  /** Decodifica y analiza un audio (archivo o grabación). Devuelve el registro guardado. */
-  async function analyzeAudio(blob, name, ui) {
-    ui.box.hidden = false;
-    ui.bar.style.width = '0%';
-    ui.text.textContent = 'Leyendo el audio…';
+  /** Interfaz de progreso a partir de una caja con barra y texto. */
+  const progressUI = (box, bar, text) => ({
+    start() { box.hidden = false; bar.style.width = '0%'; },
+    status(t) { text.textContent = t; },
+    progress(p) { bar.style.width = `${Math.round(p * 100)}%`; },
+    done() { box.hidden = true; },
+  });
+
+  /** Decodifica y analiza un audio (archivo o grabación). Devuelve el resultado del análisis. */
+  async function analyzeBlob(blob, ui) {
+    ui.start();
+    ui.status('Leyendo el audio…');
     const ctx = await engine.ensureContext();
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
     // mezcla a mono y reduce a ~22 kHz (suficiente para acordes y el doble de rápido)
@@ -117,11 +124,17 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
         mono[i] += sum / factor / buf.numberOfChannels;
       }
     }
-    ui.text.textContent = 'Buscando acordes, tonalidad y tempo…';
-    const result = await analyzeSong(mono, buf.sampleRate / factor, (p) => { ui.bar.style.width = `${Math.round(p * 100)}%`; });
+    ui.status('Buscando acordes, tonalidad y tempo…');
+    const result = await analyzeSong(mono, buf.sampleRate / factor, (p) => ui.progress(p));
+    ui.done();
+    return result;
+  }
+
+  /** Analiza y guarda en la biblioteca un audio nuevo. */
+  async function analyzeAudio(blob, name, ui) {
+    const result = await analyzeBlob(blob, ui);
     const rec = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, date: Date.now(), result, audio: blob, transpose: 0, capo: 0 };
     await db.put('chordsongs', rec);
-    ui.box.hidden = true;
     return rec;
   }
 
@@ -129,12 +142,12 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    const ui = { box: $('#chProgress'), bar: $('#chProgressBar'), text: $('#chProgressText') };
+    const ui = progressUI($('#chProgress'), $('#chProgressBar'), $('#chProgressText'));
     try {
       openSong(await analyzeAudio(file, file.name.replace(/\.[^.]+$/, ''), ui));
     } catch (err) {
       console.error(err);
-      ui.box.hidden = true;
+      ui.done();
       toast('No se pudo leer ese archivo de audio.');
     }
   };
@@ -228,7 +241,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       if (secs < 8) toast('Escucha al menos 8 segundos para analizar la canción.');
       return;
     }
-    const ui = { box: $('#lsProgress'), bar: $('#lsProgressBar'), text: $('#lsProgressText') };
+    const ui = progressUI($('#lsProgress'), $('#lsProgressBar'), $('#lsProgressText'));
     try {
       const d = new Date();
       const rec = await analyzeAudio(res.blob, `Escucha · ${d.toLocaleDateString('es', { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}`, ui);
@@ -237,14 +250,38 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       toast('Canción analizada y guardada en Archivo.');
     } catch (err) {
       console.error(err);
-      ui.box.hidden = true;
+      ui.done();
       toast('No se pudo analizar la grabación; arriba tienes los acordes escuchados.');
     }
   }
   $('#lsRec').onclick = () => (ls.on ? stopListening() : startListening());
 
+  async function reanalyze() {
+    if (!song?.audio) return toast('Esta canción no tiene audio guardado.');
+    const btns = [$('#chReanalyze'), $('#chOldBtn')];
+    btns.forEach((b) => (b.disabled = true));
+    const btn = $('#chReanalyze');
+    const ui = { start() {}, done() {}, status() {}, progress(p) { btn.textContent = `Analizando… ${Math.round(p * 100)} %`; } };
+    try {
+      const result = await analyzeBlob(song.audio, ui);
+      const rec = { ...song, result, date: Date.now() }; // conserva tono, cejilla y nombre
+      await db.put('chordsongs', rec);
+      openSong(rec);
+      toast('Acordes actualizados.');
+    } catch (err) {
+      console.error(err);
+      toast('No se pudo volver a analizar.');
+    } finally {
+      $('#chReanalyze').textContent = 'Volver a analizar';
+      btns.forEach((b) => (b.disabled = false));
+    }
+  }
+  $('#chReanalyze').onclick = reanalyze;
+  $('#chOldBtn').onclick = reanalyze;
+
   function openSong(rec) {
     song = rec;
+    $('#chOld').hidden = (rec.result?.version || 1) >= ANALYSIS_VERSION;
     $('#chPick').hidden = true;
     $('#chPlayer').hidden = false;
     $('#chTitle').textContent = rec.name;

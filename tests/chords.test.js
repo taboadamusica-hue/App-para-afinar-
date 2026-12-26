@@ -193,3 +193,35 @@ test('tonalidad relativa: Do–Lam–Fa–Sol es Do mayor y Lam–Fa–Do–Sol 
   const b = keyFromChords(seg([[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj']]));
   assert.deepEqual([b.root, b.mode], [9, 'minor']);
 });
+
+test('arpegios sin bajo y melodía con notas de paso (un La sobre Do no es Lam)', async () => {
+  const beat = 60 / 90, six = beat / 4;
+  const bars = [
+    { ch: [60, 64, 67], mel: [[76, 0, 1], [81, 1, 1.5], [79, 2.5, 1.5]] },
+    { ch: [60, 64, 67], mel: [[81, 0, 2], [76, 2, 2]] },
+    { ch: [57, 60, 64], mel: [[83, 0, 1], [81, 1, 2], [76, 3, 1]] },
+    { ch: [57, 60, 64], mel: [[72, 0, 2], [76, 2, 2]] },
+    { ch: [53, 57, 60], mel: [[79, 0, 1], [77, 1, 2], [81, 3, 1]] },
+    { ch: [53, 57, 60], mel: [[76, 0, 2], [77, 2, 2]] },
+    { ch: [55, 59, 62], mel: [[84, 0, 1.5], [83, 1.5, 1.5], [79, 3, 1]] },
+    { ch: [55, 59, 62], mel: [[74, 0, 2], [79, 2, 2]] },
+  ];
+  const all = [...bars, ...bars];
+  const out = new Float32Array(Math.ceil(all.length * 4 * beat * SR) + SR);
+  const note = (m, t0, dur, amp) => {
+    const f = mf(m), n0 = Math.floor(t0 * SR), len = Math.floor(dur * SR);
+    for (let i = 0; i < len && n0 + i < out.length; i++) {
+      const t = i / SR, env = Math.exp(-4 * t) * Math.min(1, i / 40);
+      out[n0 + i] += amp * env * (Math.sin(2 * Math.PI * f * t) + 0.4 * Math.sin(4 * Math.PI * f * t) + 0.2 * Math.sin(6 * Math.PI * f * t));
+    }
+  };
+  all.forEach(({ ch, mel }, b) => {
+    const t0 = b * 4 * beat, pat = [ch[0], ch[1], ch[2], ch[1]];
+    for (let k = 0; k < 16; k++) note(pat[k % 4], t0 + k * six, six * 1.6, 0.07);
+    mel.forEach(([m, p, d]) => note(m, t0 + p * beat, d * beat, 0.3)); // melodía más fuerte que el arpegio
+  });
+  const r = await analyzeSong(out, SR);
+  const names = r.chords.filter((c) => c.chord && c.end - c.start > 1).map((c) => chordName(c.chord));
+  assert.deepEqual(names, ['Do', 'Lam', 'Fa', 'Sol', 'Do', 'Lam', 'Fa', 'Sol']);
+  assert.ok(r.chords.filter((c) => c.chord).length <= 9, 'sin cambios espurios');
+});

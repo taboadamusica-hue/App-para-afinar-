@@ -577,3 +577,6 @@ html.native input, html.native select, html.native textarea { -webkit-user-selec
 .listen-log .ll { display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 12px; border-radius: 10px; background: var(--surface); font-weight: 800; font-size: 16px; }
 .listen-log .ll small { font-size: 11.5px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
 .listen-log .ll.now { background: var(--surface-3); }
+
+.ch-old { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 14%, var(--surface)); font-size: 13.5px; font-weight: 600; color: var(--text); }
+.link-btn { border: 0; background: none; padding: 0; color: var(--warn); font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

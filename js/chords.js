@@ -83,16 +83,24 @@ export function tuningOf(peaks, acc = { x: 0, y: 0 }) {
 export const tuningCents = (acc) => (acc.x || acc.y ? (Math.atan2(acc.y, acc.x) / (2 * Math.PI)) * 100 : 0);
 
 /** Cromagrama a partir de picos, corrigiendo la afinación (cents) de la grabación. */
+// Peso por registro: el subgrave (<70 Hz) es más retumbe que nota, y lo muy agudo
+// (>1400 Hz) suele ser brillo o melodía, que no deben decidir el acorde.
+const bandWeight = (f) => (f < 70 ? 0.4 : f > 1400 ? 0.7 : 1);
+
 export function chromaFromPeaks(peaks, tuning = 0) {
   const chroma = new Float64Array(12), bass = new Float64Array(12);
-  let energy = 0;
+  let energy = 0, maxM = 0;
+  for (const { m } of peaks) if (m > maxM) maxM = m;
+  // nota más grave con cierta presencia: en arpegios y sin bajo suele ser la raíz
+  let fLow = Infinity;
+  for (const { f, m } of peaks) if (m >= 0.15 * maxM && f < fLow) fLow = f;
   for (const { f, m } of peaks) {
     const midi = 69 + 12 * Math.log2(f / 440) - tuning / 100;
     const pc = ((Math.round(midi) % 12) + 12) % 12;
     const w = Math.sqrt(m);
     energy += m * m;
-    if (f < 1800) chroma[pc] += w;
-    if (f < 260) bass[pc] += w;
+    if (f < 1800) chroma[pc] += w * bandWeight(f);
+    if (f < 260 || (fLow < 600 && f <= fLow * 1.12)) bass[pc] += w;
   }
   return { chroma, bass, energy };
 }
@@ -365,6 +373,39 @@ export function estimateTempo(onset, hop) {
   return { bpm: Math.round(best.bpm), beats };
 }
 
+/** Límites de los tramos de análisis: los pulsos (subdivididos si son lentos) o cada 0,5 s. */
+export function beatBounds(beats, duration) {
+  let b = beats && beats.length >= 4 ? [...beats] : null;
+  if (b) {
+    const period = b[1] - b[0];
+    if (period > 0.9) { const half = []; for (const t of b) half.push(t, t + period / 2); b = half; } // tempos muy lentos
+    while (b[0] - (b[1] - b[0]) > 0) b.unshift(b[0] - (b[1] - b[0]));
+    b = [0, ...b.filter((t) => t > 0.05 && t < duration)];
+  } else {
+    b = [];
+    for (let t = 0; t < duration; t += 0.5) b.push(t);
+  }
+  if (duration - b[b.length - 1] > 0.05) b.push(duration);
+  return b;
+}
+
+/** Suma los cromagramas de los tramos [bounds[i], bounds[i+1]) (frames separados `hop` s). */
+export function groupFrames(frames, hop, bounds) {
+  const out = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const chroma = new Float64Array(12), bass = new Float64Array(12);
+    let energy = 0, n = 0;
+    const f0 = Math.floor(bounds[i] / hop), f1 = Math.max(f0 + 1, Math.floor(bounds[i + 1] / hop));
+    for (let f = f0; f < f1 && f < frames.length; f++) {
+      const fr = frames[f];
+      for (let k = 0; k < 12; k++) { chroma[k] += fr.chroma[k]; bass[k] += fr.bass[k]; }
+      energy += fr.energy; n++;
+    }
+    out.push({ chroma, bass, energy: n ? energy / n : 0 });
+  }
+  return out;
+}
+
 /** Ajusta los cambios de acorde al pulso más cercano (si está a menos de un tercio de pulso). */
 export function snapToBeats(segs, beats) {
   if (!beats || beats.length < 2) return segs;
@@ -385,6 +426,9 @@ export function snapToBeats(segs, beats) {
  * @param {Float32Array} x  @param {number} sr
  * @param {(p:number)=>void} [onProgress]
  */
+/** Versión del análisis de canciones: si sube, las canciones guardadas ofrecen volver a analizarse. */
+export const ANALYSIS_VERSION = 2;
+
 export async function analyzeSong(x, sr, onProgress = () => {}) {
   const N = sr > 30000 ? 8192 : 4096, hop = N / 2;
   const frames = [];
@@ -421,14 +465,20 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
   onProgress(1);
   const hopS = hop / sr;
   const tempo = estimateTempo(onset, oh / sr);
+  // Decidir por pulsos: se suman las notas de cada pulso (un arpegio cuenta como acorde,
+  // una nota de paso pesa poco). Sin pulso fiable, ventanas de medio segundo.
+  const duration = x.length / sr;
+  const bounds = beatBounds(tempo?.beats, duration);
+  const beatFrames = groupFrames(frames, hopS, bounds);
+  const decode = (key) => decodeChords(beatFrames, 1, { key, switchPenalty: 1.1 })
+    .map((sg) => ({ start: bounds[sg.start], end: bounds[Math.min(bounds.length - 1, sg.end)], chord: sg.chord }));
   // tonalidad por cromagrama → acordes → tonalidad afinada con los acordes → acordes otra vez
   let key = detectKey(keyChroma);
-  let chords = decodeChords(frames, hopS, { key });
+  let chords = decode(key);
   const refined = keyFromChords(chords, key);
   if (refined && (refined.root !== key.root || refined.mode !== key.mode)) {
     key = refined;
-    chords = decodeChords(frames, hopS, { key });
+    chords = decode(key);
   }
-  if (tempo) chords = snapToBeats(chords, tempo.beats);
-  return { duration: x.length / sr, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
+  return { version: ANALYSIS_VERSION, duration: x.length / sr, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
 }
