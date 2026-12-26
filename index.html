@@ -96,9 +96,10 @@
 
     <!-- ACORDES -->
     <section id="view-chords" class="view" aria-label="Acordes">
-      <nav class="subnav subnav-2" role="tablist" aria-label="Modo de acordes">
-        <button role="tab" data-chmode="live" aria-selected="true">En vivo</button>
-        <button role="tab" data-chmode="song" aria-selected="false">Canción</button>
+      <nav class="subnav" role="tablist" aria-label="Modo de acordes">
+        <button role="tab" data-chmode="live" aria-selected="true">Tocar</button>
+        <button role="tab" data-chmode="listen" aria-selected="false" aria-label="Escuchar una canción">Escuchar</button>
+        <button role="tab" data-chmode="song" aria-selected="false">Archivo</button>
       </nav>
 
       <div id="chLive">
@@ -109,6 +110,25 @@
         </div>
         <h3 class="section-title">Últimos acordes</h3>
         <div id="chHistory" class="chord-history"></div>
+      </div>
+
+      <div id="chListen" hidden>
+        <div class="chord-stage">
+          <div id="lsNow" class="chord-now idle">–</div>
+          <div id="lsSub" class="chord-sub">Pon una canción cerca del móvil y pulsa Escuchar</div>
+          <div id="lsDiagram" class="chord-diagram"></div>
+        </div>
+        <div class="listen-bar">
+          <div class="listen-info">
+            <div id="lsTimer" class="timer">0:00</div>
+            <div id="lsKey" class="listen-key">Tonalidad: —</div>
+          </div>
+          <button id="lsRec" class="rec-btn" aria-label="Escuchar canción"><span></span></button>
+        </div>
+        <div id="lsProgress" class="ch-progress" hidden><div class="bar"><i id="lsProgressBar"></i></div><span id="lsProgressText">Analizando la canción…</span></div>
+        <h3 class="section-title">Acordes escuchados</h3>
+        <div id="lsLog" class="listen-log" aria-live="polite"></div>
+        <p class="fineprint">Funciona mejor con el móvil cerca del altavoz y sin mucho ruido alrededor. Al parar, MUSIC MAN analiza la grabación entera con más precisión y la guarda en «Archivo», donde puedes reproducirla con sus acordes.</p>
       </div>
 
       <div id="chSong" hidden>

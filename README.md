@@ -16,8 +16,9 @@ Tu músico de bolsillo: **profesor de canto**, **afinador de guitarra**, **recon
 - Marca cada cuerda como afinada tras medio segundo dentro de ±4 cents.
 
 ### Acordes
-- **En vivo**: toca o canta y muestra el acorde que suena, con su posición de guitarra o piano y el historial.
-- **Canción**: elige un archivo de audio del móvil y obtén sus acordes en el tiempo, la tonalidad y el tempo (BPM). Reproductor con acorde actual y siguiente, línea de acordes desplazable (toca para saltar), cambio de tono, cejilla (muestra las formas a tocar), velocidad lenta sin cambiar el tono, bucle de un tramo y todos los acordes de la canción con su diagrama. Se guardan en una biblioteca.
+- **Tocar**: toca o canta y muestra el acorde que suena, con su posición de guitarra o piano y el historial.
+- **Escuchar**: pon una canción sonando cerca del móvil; el micro la escucha y te dice el acorde en cada momento y la tonalidad. Al parar, analiza la grabación entera con más precisión y la guarda para reproducirla con sus acordes.
+- **Archivo**: elige un archivo de audio del móvil y obtén sus acordes en el tiempo, la tonalidad y el tempo (BPM). Reproductor con acorde actual y siguiente, línea de acordes desplazable (toca para saltar), cambio de tono, cejilla (muestra las formas a tocar), velocidad lenta sin cambiar el tono, bucle de un tramo y todos los acordes de la canción con su diagrama. Se guardan en una biblioteca.
 - Reconoce mayores, menores, séptimas, maj7, m7, sus2, sus4, disminuidos y aumentados. Todo se analiza en el propio dispositivo.
 
 ### Metrónomo

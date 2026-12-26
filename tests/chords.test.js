@@ -84,3 +84,29 @@ test('posiciones de guitarra: abiertos y cejillas correctos', async () => {
   assert.deepEqual(guitarVoicing({ root: 5, type: 'maj' }).frets, [1, 3, 3, 2, 1, 1]); // Fa con cejilla
   assert.deepEqual(guitarVoicing({ root: 0, type: 'maj' }).frets, [-1, 3, 2, 0, 1, 0]); // Do abierto
 });
+
+test('acordes de la tonalidad y empujón en casos dudosos', async () => {
+  const { inKey, bestChord } = await import('../js/chords.js');
+  const C = { root: 0, mode: 'major' }, Am = { root: 9, mode: 'minor' };
+  assert.ok(inKey({ root: 9, type: 'min' }, C));     // Lam en Do
+  assert.ok(inKey({ root: 7, type: '7' }, C));       // Sol7 en Do
+  assert.ok(!inKey({ root: 3, type: 'maj' }, C));    // Mib no está en Do
+  assert.ok(inKey({ root: 4, type: 'maj' }, Am));    // Mi mayor (dominante) en Lam
+  // Croma ambiguo entre Lam (La-Do-Mi) y Do (Do-Mi-Sol): La y Sol con el mismo peso
+  const chroma = new Float64Array(12); chroma[0] = 1; chroma[4] = 1; chroma[9] = 0.62; chroma[7] = 0.6;
+  const frame = { chroma, bass: new Float64Array(12) };
+  const inAm = bestChord(frame, Am), inC = bestChord(frame, C);
+  assert.ok([0, 9].includes(inAm.root) && [0, 9].includes(inC.root));
+  // con la tonalidad nunca elige un acorde fuera de ella cuando hay uno dentro igual de bueno
+  assert.ok(inKey(inAm, Am) && inKey(inC, C));
+});
+
+test('preferSimple: triada cuando la séptima apenas suma, séptima cuando es clara', async () => {
+  const { bestChord, preferSimple, chordName } = await import('../js/chords.js');
+  const mk = (w) => { const c = new Float64Array(12); for (const [i, v] of Object.entries(w)) c[i] = v; return { chroma: c, bass: new Float64Array(12) }; };
+  // Lam con un resto débil de Sol (del acorde anterior)
+  assert.equal(chordName(preferSimple(bestChord(mk({ 9: 1, 0: 1, 4: 1, 7: 0.35 })))), 'Lam');
+  // Sol7 claro: la séptima (Fa) suena con fuerza
+  assert.equal(chordName(preferSimple(bestChord(mk({ 7: 1, 11: 1, 2: 1, 5: 0.95 })))), 'Sol7');
+  assert.equal(chordName(preferSimple(bestChord(mk({ 7: 1, 11: 1, 2: 1, 5: 0.95 })), 0.05)), 'Sol7'); // también con el margen de «Escuchar»
+});

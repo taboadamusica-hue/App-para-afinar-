@@ -49,6 +49,7 @@ async function startMic() {
 }
 function stopMic() {
   if (recording || exercise) return;
+  if (engine.rec) return toast('Para primero la escucha o grabación en curso.');
   engine.stop();
   $('#micBtn').setAttribute('aria-pressed', 'false');
   $('#micLabel').textContent = 'Activar micro';

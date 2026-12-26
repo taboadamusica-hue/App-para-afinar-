@@ -1,5 +1,5 @@
-// Pantalla «Acordes»: reconocimiento en vivo (micro) y análisis de canciones (archivo).
-import { chordName, keyName, chordNotes, chromaFromDb, bestChord, sameChord, analyzeSong } from './chords.js';
+// Pantalla «Acordes»: tocar en vivo, escuchar una canción por el micro y analizar archivos.
+import { chordName, keyName, chordNotes, chromaFromDb, bestChord, preferSimple, sameChord, analyzeSong, detectKey } from './chords.js';
 import { guitarSvg, pianoSvg } from './chordshapes.js';
 
 export function initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive }) {
@@ -15,8 +15,10 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     saveSettings();
     modeBtns.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.chmode === m)));
     $('#chLive').hidden = m !== 'live';
+    $('#chListen').hidden = m !== 'listen';
     $('#chSong').hidden = m !== 'song';
     if (m === 'live') startMic();
+    else if (m === 'listen') paintListen();
     else { renderLibrary(); }
   }
   modeBtns.forEach((b) => (b.onclick = () => setMode(b.dataset.chmode)));
@@ -88,40 +90,139 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     document.querySelectorAll('[data-chsong]').forEach((b) => (b.onclick = async () => openSong(await db.get('chordsongs', b.dataset.chsong))));
   }
 
+  /** Decodifica y analiza un audio (archivo o grabación). Devuelve el registro guardado. */
+  async function analyzeAudio(blob, name, ui) {
+    ui.box.hidden = false;
+    ui.bar.style.width = '0%';
+    ui.text.textContent = 'Leyendo el audio…';
+    const ctx = await engine.ensureContext();
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    // mezcla a mono y reduce a ~22 kHz (suficiente para acordes y el doble de rápido)
+    const factor = buf.sampleRate >= 44100 ? 2 : 1;
+    const len = Math.floor(buf.length / factor);
+    const mono = new Float32Array(len);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        let sum = 0;
+        for (let k = 0; k < factor; k++) sum += d[i * factor + k];
+        mono[i] += sum / factor / buf.numberOfChannels;
+      }
+    }
+    ui.text.textContent = 'Buscando acordes, tonalidad y tempo…';
+    const result = await analyzeSong(mono, buf.sampleRate / factor, (p) => { ui.bar.style.width = `${Math.round(p * 100)}%`; });
+    const rec = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, date: Date.now(), result, audio: blob, transpose: 0, capo: 0 };
+    await db.put('chordsongs', rec);
+    ui.box.hidden = true;
+    return rec;
+  }
+
   $('#chFile').onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    $('#chProgress').hidden = false;
-    $('#chProgressBar').style.width = '0%';
-    $('#chProgressText').textContent = 'Leyendo el audio…';
+    const ui = { box: $('#chProgress'), bar: $('#chProgressBar'), text: $('#chProgressText') };
     try {
-      const ctx = await engine.ensureContext();
-      const buf = await ctx.decodeAudioData(await file.arrayBuffer());
-      // mezcla a mono y reduce a ~22 kHz (suficiente para acordes y el doble de rápido)
-      const factor = buf.sampleRate >= 44100 ? 2 : 1;
-      const len = Math.floor(buf.length / factor);
-      const mono = new Float32Array(len);
-      for (let c = 0; c < buf.numberOfChannels; c++) {
-        const d = buf.getChannelData(c);
-        for (let i = 0; i < len; i++) {
-          let s = 0;
-          for (let k = 0; k < factor; k++) s += d[i * factor + k];
-          mono[i] += s / factor / buf.numberOfChannels;
-        }
-      }
-      $('#chProgressText').textContent = 'Buscando acordes, tonalidad y tempo…';
-      const result = await analyzeSong(mono, buf.sampleRate / factor, (p) => { $('#chProgressBar').style.width = `${Math.round(p * 100)}%`; });
-      const rec = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: file.name.replace(/\.[^.]+$/, ''), date: Date.now(), result, audio: file, transpose: 0, capo: 0 };
-      await db.put('chordsongs', rec);
-      $('#chProgress').hidden = true;
-      openSong(rec);
+      openSong(await analyzeAudio(file, file.name.replace(/\.[^.]+$/, ''), ui));
     } catch (err) {
       console.error(err);
-      $('#chProgress').hidden = true;
+      ui.box.hidden = true;
       toast('No se pudo leer ese archivo de audio.');
     }
   };
+
+  // ---------- Escuchar canción (micro) ----------
+  // Ventana más larga que en «Tocar» y preferencia por la tonalidad: una mezcla con voz,
+  // bajo y batería necesita más contexto para decidir el acorde.
+  const ls = { on: false, t0: 0, chroma: null, bass: null, keyChroma: new Float64Array(12), key: null, keyAt: 0,
+    cand: null, candN: 0, current: null, log: [], lastEval: 0, quietSince: 0 };
+
+  function paintListen() {
+    const ch = ls.current;
+    $('#lsNow').textContent = ch ? chordName(ch, notation()) : '–';
+    $('#lsNow').classList.toggle('idle', !ch);
+    $('#lsSub').textContent = ls.on
+      ? (ch ? chordNotes(ch).map((pc) => chordName({ root: pc, type: 'maj' }, notation())).join(' · ') : 'Escuchando…')
+      : 'Pon una canción cerca del móvil y pulsa Escuchar';
+    $('#lsDiagram').innerHTML = ch ? diagram(ch, 120) : '';
+    $('#lsKey').innerHTML = ls.key ? `Tonalidad: <b>${keyName(ls.key, notation())}</b>` : 'Tonalidad: —';
+    $('#lsLog').innerHTML = ls.log.length
+      ? ls.log.map((e, i) => `<span class="ll${i === ls.log.length - 1 && ls.on ? ' now' : ''}"><small>${fmt(e.t)}</small>${chordName(e.ch, notation())}</span>`).join('')
+      : '<span class="muted">Aún no hay acordes</span>';
+  }
+
+  function listenFrame(now) {
+    if (!ls.on) return;
+    $('#lsTimer').textContent = fmt((now - ls.t0) / 1000);
+    if (now - ls.lastEval < 120) return;
+    ls.lastEval = now;
+    const db = engine.getSpectrum();
+    if (!db) return;
+    const fr = chromaFromDb(db, engine.ctx.sampleRate);
+    const a = 0.22;
+    ls.chroma = ls.chroma ? ls.chroma.map((v, i) => v * (1 - a) + fr.chroma[i] * a) : fr.chroma;
+    ls.bass = ls.bass ? ls.bass.map((v, i) => v * (1 - a) + fr.bass[i] * a) : fr.bass;
+    if (!engine.gateOpen) {
+      if (!ls.quietSince) ls.quietSince = now;
+      if (now - ls.quietSince > 1500 && ls.current) { ls.current = null; paintListen(); }
+      return;
+    }
+    ls.quietSince = 0;
+    for (let i = 0; i < 12; i++) ls.keyChroma[i] += fr.chroma[i];
+    // la tonalidad se estima a partir de los 6 s y se revisa cada 2 s
+    if (now - ls.t0 > 6000 && now - ls.keyAt > 2000) {
+      ls.keyAt = now;
+      const k = detectKey(ls.keyChroma);
+      if (!ls.key || k.root !== ls.key.root || k.mode !== ls.key.mode) { ls.key = k; paintListen(); }
+    }
+    const best = preferSimple(bestChord({ chroma: ls.chroma, bass: ls.bass }, ls.key), 0.05);
+    if (best.score < 0.6) return;
+    const ch = { root: best.root, type: best.type };
+    if (sameChord(ch, ls.cand)) ls.candN++;
+    else { ls.cand = ch; ls.candN = 1; }
+    if (ls.candN >= 4 && !sameChord(ch, ls.current)) { // ~0,5 s estable
+      ls.current = ch;
+      ls.log.push({ t: (now - ls.t0) / 1000, ch });
+      if (ls.log.length > 200) ls.log.shift();
+      paintListen();
+    }
+  }
+
+  async function startListening() {
+    if (!(await startMic())) return;
+    if (engine.rec) { toast('Hay otra grabación en marcha.'); return; }
+    Object.assign(ls, { on: true, t0: performance.now(), chroma: null, bass: null, keyChroma: new Float64Array(12), key: null, keyAt: 0, cand: null, candN: 0, current: null, log: [], quietSince: 0 });
+    engine.startRecording(true);
+    $('#lsRec').classList.add('recording');
+    $('#lsRec').setAttribute('aria-label', 'Parar y analizar');
+    paintListen();
+  }
+
+  async function stopListening() {
+    ls.on = false;
+    $('#lsRec').classList.remove('recording');
+    $('#lsRec').setAttribute('aria-label', 'Escuchar canción');
+    const res = await engine.stopRecording();
+    const secs = (performance.now() - ls.t0) / 1000;
+    paintListen();
+    if (!res?.blob || secs < 8) {
+      if (secs < 8) toast('Escucha al menos 8 segundos para analizar la canción.');
+      return;
+    }
+    const ui = { box: $('#lsProgress'), bar: $('#lsProgressBar'), text: $('#lsProgressText') };
+    try {
+      const d = new Date();
+      const rec = await analyzeAudio(res.blob, `Escucha · ${d.toLocaleDateString('es', { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}`, ui);
+      setMode('song');
+      openSong(rec);
+      toast('Canción analizada y guardada en Archivo.');
+    } catch (err) {
+      console.error(err);
+      ui.box.hidden = true;
+      toast('No se pudo analizar la grabación; arriba tienes los acordes escuchados.');
+    }
+  }
+  $('#lsRec').onclick = () => (ls.on ? stopListening() : startListening());
 
   function openSong(rec) {
     song = rec;
@@ -219,18 +320,21 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     onShow() {
       modeBtns.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.chmode === mode)));
       $('#chLive').hidden = mode !== 'live';
+      $('#chListen').hidden = mode !== 'listen';
       $('#chSong').hidden = mode !== 'song';
       if (mode === 'song') { if (!song) renderLibrary(); else paintSong(true); }
+      else if (mode === 'listen') paintListen();
       else paintLive();
     },
     onFrame(now) {
       if (mode === 'live' && engine.running) liveFrame(now);
+      if (mode === 'listen') listenFrame(now);
       if (mode === 'song' && song && !audio.paused) {
         if (loop && audio.currentTime >= loop.end) audio.currentTime = loop.start;
         paintSong();
       }
     },
     onLeave() { audio.pause(); },
-    repaint() { paintLive(); if (song) paintSong(true); },
+    repaint() { paintLive(); paintListen(); if (song) paintSong(true); },
   };
 }

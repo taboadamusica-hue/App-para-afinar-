@@ -77,24 +77,53 @@ export function chromaFromDb(db, sampleRate) {
 
 const norm = (v) => { const n = Math.hypot(...v); return n > 0 ? v.map((x) => x / n) : v; };
 
-/** Puntuaciones de todos los acordes para un frame (coseno + refuerzo del bajo). */
-export function chordScores({ chroma, bass }) {
+// Acordes propios de cada tonalidad (grado → tipos que encajan)
+const DIATONIC = {
+  major: { 0: ['maj', 'maj7', 'sus2', 'sus4'], 2: ['min', 'm7'], 4: ['min', 'm7'], 5: ['maj', 'maj7', 'sus2'], 7: ['maj', '7', 'sus4'], 9: ['min', 'm7'], 11: ['dim'] },
+  minor: { 0: ['min', 'm7'], 2: ['dim'], 3: ['maj', 'maj7'], 5: ['min', 'm7'], 7: ['min', 'maj', '7'], 8: ['maj', 'maj7'], 10: ['maj', '7'] },
+};
+/** ¿El acorde pertenece a la tonalidad {root, mode}? */
+export function inKey(ch, key) {
+  if (!ch || !key) return false;
+  const degree = (ch.root - key.root + 12) % 12;
+  return !!DIATONIC[key.mode]?.[degree]?.includes(ch.type);
+}
+
+/**
+ * Puntuaciones de todos los acordes para un frame (coseno + refuerzo del bajo).
+ * Con `key`, los acordes de la tonalidad reciben un pequeño empujón (como un músico de oído).
+ */
+export function chordScores({ chroma, bass }, key = null, keyBonus = 0.045) {
   const c = norm(chroma), b = norm(bass);
   const bSum = b.reduce((s, x) => s + x, 0);
   return TEMPLATES.map((t) => {
     let s = 0;
     for (let i = 0; i < 12; i++) s += c[i] * t.v[i];
     const bassBoost = bSum > 0 ? 0.12 * b[t.root] : 0;
-    return s + bassBoost - t.cost;
+    const keyBoost = key && inKey(t, key) ? keyBonus : 0;
+    return s + bassBoost + keyBoost - t.cost;
   });
 }
 
 /** Mejor acorde de un frame (para el modo en vivo). */
-export function bestChord(frame) {
-  const sc = chordScores(frame);
+export function bestChord(frame, key = null) {
+  const sc = chordScores(frame, key);
   let k = 0;
   for (let i = 1; i < sc.length; i++) if (sc[i] > sc[k]) k = i;
   return { root: TEMPLATES[k].root, type: TEMPLATES[k].type, score: sc[k], scores: sc };
+}
+
+const TYPE_ORDER = Object.keys(CHORD_TYPES);
+const SIMPLER = { '7': 'maj', maj7: 'maj', m7: 'min' };
+/**
+ * Si el mejor acorde es una cuatriada y su triada puntúa casi igual, devuelve la triada.
+ * Evita «séptimas fantasma» en los cambios de acorde, cuando aún suena el anterior.
+ */
+export function preferSimple(best, margin = 0.03) {
+  const simple = SIMPLER[best.type];
+  if (!simple || !best.scores) return best;
+  const sc = best.scores[best.root * TYPE_ORDER.length + TYPE_ORDER.indexOf(simple)];
+  return sc >= best.score - margin ? { ...best, type: simple, score: sc } : best;
 }
 
 /**
@@ -102,7 +131,7 @@ export function bestChord(frame) {
  * @param frames [{chroma,bass,energy}]  @param hop segundos por frame
  * @returns [{start,end,chord:{root,type}|null}]
  */
-export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14, silence = null } = {}) {
+export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14, silence = null, key = null } = {}) {
   if (!frames.length) return [];
   const energies = frames.map((f) => f.energy).sort((a, b) => a - b);
   const silenceThr = silence ?? Math.max(1e-9, energies[Math.floor(energies.length * 0.5)] * 0.02);
@@ -111,7 +140,7 @@ export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14,
   let prev = new Float64Array(S);
   for (let t = 0; t < T; t++) {
     const quiet = frames[t].energy < silenceThr;
-    const sc = quiet ? null : chordScores(frames[t]);
+    const sc = quiet ? null : chordScores(frames[t], key);
     const emit = new Float64Array(S);
     for (let s = 0; s < NC; s++) emit[s] = quiet ? -6 : sharpness * sc[s];
     emit[NC] = quiet ? 0 : sharpness * 0.55;
@@ -256,7 +285,9 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
   onProgress(1);
   const hopS = hop / sr;
   const tempo = estimateTempo(onset, oh / sr);
-  let chords = decodeChords(frames, hopS);
+  // primero la tonalidad; después los acordes, prefiriendo los que encajan en ella
+  const key = detectKey(keyChroma);
+  let chords = decodeChords(frames, hopS, { key });
   if (tempo) chords = snapToBeats(chords, tempo.beats);
-  return { duration: x.length / sr, chords, key: detectKey(keyChroma), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
+  return { duration: x.length / sr, chords, key, bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
 }

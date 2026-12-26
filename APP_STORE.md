@@ -108,6 +108,7 @@ AFINADOR DE GUITARRA
 
 ACORDES
 • En vivo: toca o canta y verás el acorde con su posición de guitarra o piano.
+• Pon una canción y el micro te dice qué acorde suena en cada momento.
 • Analiza una canción de tu iPhone: acordes en el tiempo, tonalidad y tempo.
 • Cambia el tono, pon cejilla, baja la velocidad y repite tramos para aprenderla.
 
