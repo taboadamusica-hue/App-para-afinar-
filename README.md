@@ -19,7 +19,9 @@ Tu músico de bolsillo: **profesor de canto**, **afinador de guitarra**, **recon
 - **Tocar**: toca o canta y muestra el acorde que suena, con su posición de guitarra o piano y el historial.
 - **Escuchar**: pon una canción sonando cerca del móvil; el micro la escucha y te dice el acorde en cada momento y la tonalidad. Al parar, analiza la grabación entera con más precisión y la guarda para reproducirla con sus acordes.
 - **Archivo**: elige un archivo de audio del móvil y obtén sus acordes en el tiempo, la tonalidad y el tempo (BPM). Reproductor con acorde actual y siguiente, línea de acordes desplazable (toca para saltar), cambio de tono, cejilla (muestra las formas a tocar), velocidad lenta sin cambiar el tono, bucle de un tramo y todos los acordes de la canción con su diagrama. Se guardan en una biblioteca.
-- Reconoce mayores, menores, séptimas, maj7, m7, sus2, sus4, disminuidos y aumentados. Todo se analiza en el propio dispositivo.
+- Reconoce mayores, menores, séptimas, maj7, m7, sus2, sus4, disminuidos (dim, dim7 y semidisminuido m7♭5) y aumentados.
+- Estabilidad: cada acorde se mantiene un tiempo mínimo y solo cambia cuando el nuevo gana con claridad; los cambios de matiz (Lam → Lam7) corrigen el acorde en vez de sumar otro. Si duda, muestra la alternativa.
+- Compensa grabaciones que no están afinadas a La 440 y deduce la tonalidad también por los acordes (tónica, dominante). Todo se analiza en el propio dispositivo.
 
 ### Metrónomo
 - 30–300 BPM con deslizador, ±1 (mantener pulsado para ir rápido), tap tempo y ½ · 2×; nombre del tempo (Andante, Allegro…).

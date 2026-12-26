@@ -1,5 +1,5 @@
 // Pantalla «Acordes»: tocar en vivo, escuchar una canción por el micro y analizar archivos.
-import { chordName, keyName, chordNotes, chromaFromDb, bestChord, preferSimple, sameChord, analyzeSong, detectKey } from './chords.js';
+import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, detectKey, keyFromChords, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js';
 import { guitarSvg, pianoSvg } from './chordshapes.js';
 
 export function initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive }) {
@@ -26,33 +26,37 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
   const instrument = () => document.querySelector('input[name=chInst]:checked')?.value || 'guitar';
   const diagram = (ch, size) => (instrument() === 'piano' ? pianoSvg(chordNotes(ch), ch.root, { size: size * 1.4 }) : guitarSvg(ch, { size }));
 
-  // ---------- En vivo ----------
-  const lv = { chroma: null, bass: null, cand: null, candN: 0, current: null, history: [], lastEval: 0, quietSince: 0 };
+  // ---------- En vivo (Tocar) ----------
+  // Afinación estimada sobre la marcha (con olvido lento) para instrumentos o grabaciones no afinados a La 440
+  const decayTune = (acc) => { acc.x *= 0.985; acc.y *= 0.985; return acc; };
+  const lv = { chroma: null, bass: null, tracker: new ChordTracker({ switchCost: 8, minHold: 0.45 }), tune: { x: 0, y: 0 },
+    current: null, runnerUp: null, history: [], lastEval: 0, quietSince: 0 };
   function liveFrame(now) {
     if (now - lv.lastEval < 90) return;
     lv.lastEval = now;
     const db = engine.getSpectrum();
     if (!db) return;
-    const fr = chromaFromDb(db, engine.ctx.sampleRate);
+    const fr = chromaFromDb(db, engine.ctx.sampleRate, tuningCents(lv.tune));
     const a = 0.35;
     lv.chroma = lv.chroma ? lv.chroma.map((v, i) => v * (1 - a) + fr.chroma[i] * a) : fr.chroma;
     lv.bass = lv.bass ? lv.bass.map((v, i) => v * (1 - a) + fr.bass[i] * a) : fr.bass;
     if (!engine.gateOpen) {
       if (!lv.quietSince) lv.quietSince = now;
-      if (now - lv.quietSince > 900 && lv.current) { lv.current = null; paintLive(); }
+      if (now - lv.quietSince > 1100 && lv.current) { lv.current = null; lv.runnerUp = null; lv.tracker.reset(); paintLive(); }
       return;
     }
     lv.quietSince = 0;
-    const best = bestChord({ chroma: lv.chroma, bass: lv.bass });
-    if (best.score < 0.62) return;
-    const ch = { root: best.root, type: best.type };
-    if (sameChord(ch, lv.cand)) lv.candN++;
-    else { lv.cand = ch; lv.candN = 1; }
-    // cambiar solo si el nuevo acorde se mantiene ~0,3 s
-    if (lv.candN >= 3 && !sameChord(ch, lv.current)) {
-      lv.current = ch;
-      lv.history.unshift(ch);
-      lv.history = lv.history.slice(0, 10);
+    tuningOf(fr.peaks, decayTune(lv.tune));
+    const r = lv.tracker.update(chordScores({ chroma: lv.chroma, bass: lv.bass }), now / 1000);
+    const runner = r.margin < 0.35 ? r.runnerUp : null; // duda real: enseñar la alternativa
+    if (r.changed || !sameChord(runner, lv.runnerUp)) {
+      if (r.changed) {
+        // mismo acorde con otro matiz (Lam → Lam7): se corrige, no cuenta como cambio
+        if (sameFamily(r.chord, lv.current) && lv.history.length) lv.history[0] = r.chord;
+        else { lv.history.unshift(r.chord); lv.history = lv.history.slice(0, 10); }
+        lv.current = r.chord;
+      }
+      lv.runnerUp = runner;
       paintLive();
     }
   }
@@ -60,7 +64,9 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     const ch = lv.current;
     $('#chNow').textContent = ch ? chordName(ch, notation()) : '–';
     $('#chNow').classList.toggle('idle', !ch);
-    $('#chNowSub').textContent = ch ? `${chordNotes(ch).map((pc) => chordName({ root: pc, type: 'maj' }, notation())).join(' · ')}` : engine.running ? 'Escuchando… toca o canta un acorde' : 'Activa el micro y toca un acorde';
+    $('#chNowSub').textContent = ch
+      ? `${chordNotes(ch).map((pc) => chordName({ root: pc, type: 'maj' }, notation())).join(' · ')}${lv.runnerUp ? ` · o ${chordName(lv.runnerUp, notation())}` : ''}`
+      : engine.running ? 'Escuchando… toca o canta un acorde' : 'Activa el micro y toca un acorde';
     $('#chDiagram').innerHTML = ch ? diagram(ch, 120) : '';
     $('#chHistory').innerHTML = lv.history.length
       ? lv.history.map((c) => `<span class="chord-chip">${chordName(c, notation())}</span>`).join('')
@@ -134,15 +140,16 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
   // ---------- Escuchar canción (micro) ----------
   // Ventana más larga que en «Tocar» y preferencia por la tonalidad: una mezcla con voz,
   // bajo y batería necesita más contexto para decidir el acorde.
+  const newListenTracker = () => new ChordTracker({ switchCost: 11, minHold: 0.9, decide: 0.65 });
   const ls = { on: false, t0: 0, chroma: null, bass: null, keyChroma: new Float64Array(12), key: null, keyAt: 0,
-    cand: null, candN: 0, current: null, log: [], lastEval: 0, quietSince: 0 };
+    tracker: newListenTracker(), tune: { x: 0, y: 0 }, current: null, runnerUp: null, log: [], lastEval: 0, quietSince: 0 };
 
   function paintListen() {
     const ch = ls.current;
     $('#lsNow').textContent = ch ? chordName(ch, notation()) : '–';
     $('#lsNow').classList.toggle('idle', !ch);
     $('#lsSub').textContent = ls.on
-      ? (ch ? chordNotes(ch).map((pc) => chordName({ root: pc, type: 'maj' }, notation())).join(' · ') : 'Escuchando…')
+      ? (ch ? chordNotes(ch).map((pc) => chordName({ root: pc, type: 'maj' }, notation())).join(' · ') + (ls.runnerUp ? ` · o ${chordName(ls.runnerUp, notation())}` : '') : 'Escuchando…')
       : 'Pon una canción cerca del móvil y pulsa Escuchar';
     $('#lsDiagram').innerHTML = ch ? diagram(ch, 120) : '';
     $('#lsKey').innerHTML = ls.key ? `Tonalidad: <b>${keyName(ls.key, notation())}</b>` : 'Tonalidad: —';
@@ -158,32 +165,41 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     ls.lastEval = now;
     const db = engine.getSpectrum();
     if (!db) return;
-    const fr = chromaFromDb(db, engine.ctx.sampleRate);
-    const a = 0.22;
+    const fr = chromaFromDb(db, engine.ctx.sampleRate, tuningCents(ls.tune));
+    const a = 0.25;
     ls.chroma = ls.chroma ? ls.chroma.map((v, i) => v * (1 - a) + fr.chroma[i] * a) : fr.chroma;
     ls.bass = ls.bass ? ls.bass.map((v, i) => v * (1 - a) + fr.bass[i] * a) : fr.bass;
     if (!engine.gateOpen) {
       if (!ls.quietSince) ls.quietSince = now;
-      if (now - ls.quietSince > 1500 && ls.current) { ls.current = null; paintListen(); }
+      if (now - ls.quietSince > 1500 && ls.current) { ls.current = null; ls.runnerUp = null; ls.tracker.reset(); paintListen(); }
       return;
     }
     ls.quietSince = 0;
+    tuningOf(fr.peaks, ls.tune); // en una canción la afinación es fija: se acumula sin olvido
     for (let i = 0; i < 12; i++) ls.keyChroma[i] += fr.chroma[i];
     // la tonalidad se estima a partir de los 6 s y se revisa cada 2 s
     if (now - ls.t0 > 6000 && now - ls.keyAt > 2000) {
       ls.keyAt = now;
-      const k = detectKey(ls.keyChroma);
+      // tonalidad: cromagrama afinado con los acordes ya escuchados (duración de cada uno)
+      const segs = ls.log.map((e, i) => ({ start: e.t, end: ls.log[i + 1]?.t ?? (now - ls.t0) / 1000, chord: e.ch }));
+      const k = keyFromChords(segs, detectKey(ls.keyChroma)) || detectKey(ls.keyChroma);
       if (!ls.key || k.root !== ls.key.root || k.mode !== ls.key.mode) { ls.key = k; paintListen(); }
     }
-    const best = preferSimple(bestChord({ chroma: ls.chroma, bass: ls.bass }, ls.key), 0.05);
-    if (best.score < 0.6) return;
-    const ch = { root: best.root, type: best.type };
-    if (sameChord(ch, ls.cand)) ls.candN++;
-    else { ls.cand = ch; ls.candN = 1; }
-    if (ls.candN >= 4 && !sameChord(ch, ls.current)) { // ~0,5 s estable
-      ls.current = ch;
-      ls.log.push({ t: (now - ls.t0) / 1000, ch });
-      if (ls.log.length > 200) ls.log.shift();
+    const raw = bestChord({ chroma: ls.chroma, bass: ls.bass }, ls.key);
+    const sc = raw.scores;
+    // «séptimas fantasma» en los cambios: si la triada puntúa casi igual, la cuatriada no puede ganarle
+    const simple = preferSimple(raw, 0.05);
+    if (simple.type !== raw.type) sc[templateIndex(raw.root, raw.type)] = simple.score - 0.001;
+    const r = ls.tracker.update(sc, now / 1000);
+    const runner = r.margin < 0.35 ? r.runnerUp : null;
+    if (r.changed || !sameChord(runner, ls.runnerUp)) {
+      if (r.changed) {
+        // mismo acorde con otro matiz (Lam → Lam7): se corrige la entrada, no se añade otra
+        if (sameFamily(r.chord, ls.current) && ls.log.length) ls.log[ls.log.length - 1].ch = r.chord;
+        else { ls.log.push({ t: (now - ls.t0) / 1000, ch: r.chord }); if (ls.log.length > 200) ls.log.shift(); }
+        ls.current = r.chord;
+      }
+      ls.runnerUp = runner;
       paintListen();
     }
   }
@@ -191,7 +207,8 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
   async function startListening() {
     if (!(await startMic())) return;
     if (engine.rec) { toast('Hay otra grabación en marcha.'); return; }
-    Object.assign(ls, { on: true, t0: performance.now(), chroma: null, bass: null, keyChroma: new Float64Array(12), key: null, keyAt: 0, cand: null, candN: 0, current: null, log: [], quietSince: 0 });
+    Object.assign(ls, { on: true, t0: performance.now(), chroma: null, bass: null, keyChroma: new Float64Array(12), key: null, keyAt: 0,
+      tracker: newListenTracker(), tune: { x: 0, y: 0 }, current: null, runnerUp: null, log: [], quietSince: 0 });
     engine.startRecording(true);
     $('#lsRec').classList.add('recording');
     $('#lsRec').setAttribute('aria-label', 'Parar y analizar');

@@ -21,6 +21,12 @@ const E_SHAPE = { // raíz en la 6ª cuerda
 const A_SHAPE = { // raíz en la 5ª cuerda
   maj: [-1, 0, 2, 2, 2, 0], min: [-1, 0, 2, 2, 1, 0], '7': [-1, 0, 2, 0, 2, 0], m7: [-1, 0, 2, 0, 1, 0],
   maj7: [-1, 0, 2, 1, 2, 0], sus4: [-1, 0, 2, 2, 3, 0], sus2: [-1, 0, 2, 2, 0, 0], dim: [-1, 0, 1, 2, 1, -1], aug: [-1, 0, 3, 2, 2, -1],
+  m7b5: [-1, 0, 1, 0, 1, -1],
+};
+// dim7 con raíz en la 5ª: la 3ª cuerda va un traste POR DEBAJO de la raíz (null = no suena)
+const A_DIM7 = [null, 0, 1, -1, 1, null];
+const D_SHAPE = { // raíz en la 4ª cuerda (formas clásicas de disminuidos)
+  dim7: [-1, -1, 0, 1, 0, 1], m7b5: [-1, -1, 0, 1, 1, 1], dim: [-1, -1, 0, 1, 3, 1],
 };
 const MUTE_IN_SHAPE = { maj7: [1, 5] }; // posiciones que la forma E deja sin tocar
 
@@ -40,7 +46,15 @@ export function guitarVoicing({ root, type }) {
   }
   if (A_SHAPE[type]) {
     const r = (root - 9 + 12) % 12 || 12;
-    cands.push({ frets: moveShape(A_SHAPE[type], r), barreFret: type === 'dim' || type === 'aug' ? null : r });
+    cands.push({ frets: moveShape(A_SHAPE[type], r), barreFret: ['dim', 'aug', 'm7b5'].includes(type) ? null : r });
+  }
+  if (type === 'dim7') {
+    const r = (root - 9 + 12) % 12 || 12; // r ≥ 1 para que quepa el traste r − 1
+    cands.push({ frets: A_DIM7.map((o) => (o === null ? -1 : r + o)), barreFret: null });
+  }
+  if (D_SHAPE[type]) {
+    const r = (root - 2 + 12) % 12;
+    cands.push({ frets: moveShape(D_SHAPE[type], r), barreFret: null });
   }
   const maxFret = (c) => Math.max(...c.frets);
   cands.sort((a, b) => (a.open ? -1 : 0) - (b.open ? -1 : 0) || maxFret(a) - maxFret(b));

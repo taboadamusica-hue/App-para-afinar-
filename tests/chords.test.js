@@ -69,7 +69,7 @@ test('posiciones de guitarra: abiertos y cejillas correctos', async () => {
   const { guitarVoicing } = await import('../js/chordshapes.js');
   const STD = [40, 45, 50, 55, 59, 64];
   const pcs = (v) => new Set(v.frets.map((f, i) => (f < 0 ? null : (STD[i] + f) % 12)).filter((x) => x !== null));
-  const types = { maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], sus2: [0, 2, 7], dim: [0, 3, 6], aug: [0, 4, 8] };
+  const types = { maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], sus2: [0, 2, 7], dim: [0, 3, 6], dim7: [0, 3, 6, 9], m7b5: [0, 3, 6, 10], aug: [0, 4, 8] };
   for (let root = 0; root < 12; root++) {
     for (const [type, iv] of Object.entries(types)) {
       const v = guitarVoicing({ root, type });
@@ -109,4 +109,87 @@ test('preferSimple: triada cuando la séptima apenas suma, séptima cuando es cl
   // Sol7 claro: la séptima (Fa) suena con fuerza
   assert.equal(chordName(preferSimple(bestChord(mk({ 7: 1, 11: 1, 2: 1, 5: 0.95 })))), 'Sol7');
   assert.equal(chordName(preferSimple(bestChord(mk({ 7: 1, 11: 1, 2: 1, 5: 0.95 })), 0.05)), 'Sol7'); // también con el margen de «Escuchar»
+});
+
+test('disminuidos: dim7 y m7♭5 en un frame; la raíz la decide el bajo', () => {
+  const name = (notes, bass) => {
+    const x = render([notes], 120, 1, false);
+    if (bass) { const f = mf(bass); for (let i = 0; i < x.length; i++) x[i] += 0.12 * Math.exp(-2 * i / SR) * Math.sin(2 * Math.PI * f * i / SR); }
+    return chordName(bestChord(chromaFromMagnitudes(magnitudeSpectrum(x, 1000, 4096), SR, 4096)));
+  };
+  assert.equal(name([59, 62, 65, 68], 47), 'Sidim7');   // Si-Re-Fa-Lab, bajo Si
+  assert.equal(name([59, 62, 65, 68], 50), 'Redim7');   // mismo acorde simétrico, bajo Re
+  assert.equal(name([59, 62, 65, 69], 47), 'Sim7♭5');   // Si-Re-Fa-La
+  assert.equal(name([61, 64, 67], 49), 'Do#dim');       // tríada disminuida
+});
+
+test('progresión con disminuido de paso: Do – Do#dim7 – Rem – Sol7', async () => {
+  const prog = [[60, 64, 67], [61, 64, 67, 70], [62, 65, 69], [55, 59, 62, 65]];
+  const r = await analyzeSong(render([...prog, ...prog], 100, 4), SR);
+  const names = r.chords.filter((c) => c.chord && c.end - c.start > 1).map((c) => chordName(c.chord));
+  assert.deepEqual(names, ['Do', 'Do#dim7', 'Rem', 'Sol7', 'Do', 'Do#dim7', 'Rem', 'Sol7']);
+  assert.equal(r.key.root, 0);
+  assert.equal(r.key.mode, 'major');
+});
+
+test('tonalidad por acordes: progresiones mayores y menores', async () => {
+  const { keyFromChords } = await import('../js/chords.js');
+  const seg = (list) => list.map(([root, type], i) => ({ start: i * 2, end: i * 2 + 2, chord: { root, type } }));
+  const k1 = keyFromChords(seg([[0, 'maj'], [1, 'dim7'], [2, 'min'], [7, '7'], [0, 'maj'], [1, 'dim7'], [2, 'min'], [7, '7'], [0, 'maj']]));
+  assert.deepEqual([k1.root, k1.mode], [0, 'major']);                   // Do mayor
+  const k2 = keyFromChords(seg([[9, 'min'], [5, 'maj'], [0, 'maj'], [4, '7'], [9, 'min'], [2, 'min'], [4, '7'], [9, 'min']]));
+  assert.deepEqual([k2.root, k2.mode], [9, 'minor']);                   // La menor
+});
+
+test('grabación desafinada (+30 cents): detecta la afinación y acierta los acordes', async () => {
+  const prog = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]].map((ch) => ch.map((m) => m + 0.3));
+  const r = await analyzeSong(render([...prog, ...prog], 100, 4), SR);
+  assert.ok(Math.abs(r.tuning - 30) <= 6, String(r.tuning));
+  const names = r.chords.filter((c) => c.chord && c.end - c.start > 1).map((c) => chordName(c.chord));
+  assert.deepEqual(names, ['Do', 'Lam', 'Fa', 'Sol', 'Do', 'Lam', 'Fa', 'Sol']);
+});
+
+test('seguidor en vivo: no parpadea con dudas y cambia rápido con un cambio claro', async () => {
+  const { ChordTracker, N_STATES, templateIndex } = await import('../js/chords.js');
+  const n = N_STATES - 1;
+  const C = templateIndex(0, 'maj'), Am = templateIndex(9, 'min'), Am7 = templateIndex(9, 'm7'), F = templateIndex(5, 'maj');
+  const tr = new ChordTracker({ minHold: 0.6 });
+  const step = 0.12;
+  let t = 0, changes = 0;
+  const feed = (fn, secs) => { const out = []; for (let k = 0; k < secs / step; k++, t += step) { const sc = new Float64Array(n).fill(0.3); fn(sc, k); const r = tr.update(sc, t); if (r.changed) changes++; out.push(r); } return out; };
+  feed((sc) => { sc[C] = 0.9; }, 2);
+  // Lam y Lam7 alternando casi empatados: debe quedarse en uno sin ir y venir
+  changes = 0;
+  const amb = feed((sc, k) => { sc[Am] = k % 2 ? 0.86 : 0.84; sc[Am7] = k % 2 ? 0.84 : 0.86; }, 4);
+  assert.ok(changes <= 1, `cambios: ${changes}`);
+  assert.ok(amb.at(-1).runnerUp && Math.abs(amb.at(-1).margin) < 1);
+  // cambio claro a Fa: debe llegar en menos de ~0,7 s
+  const clear = feed((sc) => { sc[F] = 0.95; }, 2);
+  const firstF = clear.findIndex((r) => r.chord.root === 5 && r.chord.type === 'maj');
+  assert.ok(firstF >= 0 && firstF * step <= 0.7, `tardó ${firstF * step}s`);
+});
+
+test('templateIndex coincide con las plantillas', async () => {
+  const { templateIndex, bestChord } = await import('../js/chords.js');
+  const c = new Float64Array(12); c[0] = 1; c[4] = 1; c[7] = 1;
+  const b = bestChord({ chroma: c, bass: new Float64Array(12) });
+  assert.equal(b.scores.indexOf(Math.max(...b.scores)), templateIndex(0, 'maj'));
+});
+
+test('familias de acordes', async () => {
+  const { sameFamily } = await import('../js/chords.js');
+  assert.ok(sameFamily({ root: 9, type: 'min' }, { root: 9, type: 'm7' }));
+  assert.ok(sameFamily({ root: 7, type: 'maj' }, { root: 7, type: '7' }));
+  assert.ok(sameFamily({ root: 11, type: 'dim' }, { root: 11, type: 'dim7' }));
+  assert.ok(!sameFamily({ root: 9, type: 'min' }, { root: 9, type: 'maj' }));
+  assert.ok(!sameFamily({ root: 9, type: 'min' }, { root: 0, type: 'min' }));
+});
+
+test('tonalidad relativa: Do–Lam–Fa–Sol es Do mayor y Lam–Fa–Do–Sol es La menor', async () => {
+  const { keyFromChords } = await import('../js/chords.js');
+  const seg = (list) => list.map(([root, type], i) => ({ start: i * 2, end: i * 2 + 2, chord: { root, type } }));
+  const a = keyFromChords(seg([[0, 'maj'], [9, 'min'], [5, 'maj'], [7, 'maj'], [0, 'maj'], [9, 'min'], [5, 'maj'], [7, 'maj']]));
+  assert.deepEqual([a.root, a.mode], [0, 'major']);
+  const b = keyFromChords(seg([[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj'], [9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj']]));
+  assert.deepEqual([b.root, b.mode], [9, 'minor']);
 });

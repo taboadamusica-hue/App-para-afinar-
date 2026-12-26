@@ -13,7 +13,9 @@ export const CHORD_TYPES = {
   maj7: { iv: [0, 4, 7, 11], suffix: { latin: 'maj7', english: 'maj7' }, cost: 0.015 },
   sus4: { iv: [0, 5, 7], suffix: { latin: 'sus4', english: 'sus4' }, cost: 0.05 },
   sus2: { iv: [0, 2, 7], suffix: { latin: 'sus2', english: 'sus2' }, cost: 0.05 },
-  dim: { iv: [0, 3, 6], suffix: { latin: 'dim', english: 'dim' }, cost: 0.06 },
+  dim: { iv: [0, 3, 6], suffix: { latin: 'dim', english: 'dim' }, cost: 0.03 },
+  dim7: { iv: [0, 3, 6, 9], suffix: { latin: 'dim7', english: 'dim7' }, cost: 0.015 },
+  m7b5: { iv: [0, 3, 6, 10], suffix: { latin: 'm7♭5', english: 'm7♭5' }, cost: 0.025 },
   aug: { iv: [0, 4, 8], suffix: { latin: 'aug', english: 'aug' }, cost: 0.06 },
 };
 const ROOTS = {
@@ -47,18 +49,45 @@ for (let root = 0; root < 12; root++) {
 }
 export const N_STATES = TEMPLATES.length + 1; // + "sin acorde"
 
-/** Cromagrama de un espectro de magnitudes lineales. Devuelve {chroma, bass, energy}. */
-export function chromaFromMagnitudes(mags, sampleRate, fftSize) {
-  const chroma = new Float64Array(12), bass = new Float64Array(12);
+/**
+ * Picos espectrales entre 50 Hz y 2,2 kHz con su frecuencia afinada por interpolación
+ * parabólica (en los graves un bin mide casi un semitono: sin esto el bajo se confunde).
+ */
+export function spectralPeaks(mags, sampleRate, fftSize) {
   const binHz = sampleRate / fftSize;
-  let energy = 0;
-  const k0 = Math.max(1, Math.floor(50 / binHz)), k1 = Math.min(mags.length - 1, Math.ceil(2200 / binHz));
+  const k0 = Math.max(2, Math.floor(50 / binHz)), k1 = Math.min(mags.length - 2, Math.ceil(2200 / binHz));
+  let max = 0;
+  for (let k = k0; k <= k1; k++) if (mags[k] > max) max = mags[k];
+  const floor = max * 0.02, peaks = [];
   for (let k = k0; k <= k1; k++) {
-    const f = k * binHz;
     const m = mags[k];
-    // solo picos locales: reduce el ruido y la fuga espectral
-    if (m <= mags[k - 1] || m < mags[k + 1]) continue;
+    if (m < floor || m <= mags[k - 1] || m < mags[k + 1]) continue;
+    const a = Math.log(mags[k - 1] + 1e-12), b = Math.log(m + 1e-12), c = Math.log(mags[k + 1] + 1e-12);
+    const den = a - 2 * b + c;
+    const off = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / den)) : 0;
+    peaks.push({ f: (k + off) * binHz, m });
+  }
+  return peaks;
+}
+
+/** Desviación de afinación (en cents, −50..50) de un conjunto de picos: media circular ponderada. */
+export function tuningOf(peaks, acc = { x: 0, y: 0 }) {
+  for (const { f, m } of peaks) {
     const midi = 69 + 12 * Math.log2(f / 440);
+    const ang = 2 * Math.PI * (midi - Math.round(midi));
+    acc.x += m * Math.cos(ang);
+    acc.y += m * Math.sin(ang);
+  }
+  return acc;
+}
+export const tuningCents = (acc) => (acc.x || acc.y ? (Math.atan2(acc.y, acc.x) / (2 * Math.PI)) * 100 : 0);
+
+/** Cromagrama a partir de picos, corrigiendo la afinación (cents) de la grabación. */
+export function chromaFromPeaks(peaks, tuning = 0) {
+  const chroma = new Float64Array(12), bass = new Float64Array(12);
+  let energy = 0;
+  for (const { f, m } of peaks) {
+    const midi = 69 + 12 * Math.log2(f / 440) - tuning / 100;
     const pc = ((Math.round(midi) % 12) + 12) % 12;
     const w = Math.sqrt(m);
     energy += m * m;
@@ -68,19 +97,25 @@ export function chromaFromMagnitudes(mags, sampleRate, fftSize) {
   return { chroma, bass, energy };
 }
 
+/** Cromagrama de un espectro de magnitudes lineales. Devuelve {chroma, bass, energy, peaks}. */
+export function chromaFromMagnitudes(mags, sampleRate, fftSize, tuning = 0) {
+  const peaks = spectralPeaks(mags, sampleRate, fftSize);
+  return { ...chromaFromPeaks(peaks, tuning), peaks };
+}
+
 /** Cromagrama desde dB (AnalyserNode.getFloatFrequencyData). */
-export function chromaFromDb(db, sampleRate) {
+export function chromaFromDb(db, sampleRate, tuning = 0) {
   const mags = new Float32Array(db.length);
   for (let i = 0; i < db.length; i++) mags[i] = Math.pow(10, db[i] / 20);
-  return chromaFromMagnitudes(mags, sampleRate, db.length * 2);
+  return chromaFromMagnitudes(mags, sampleRate, db.length * 2, tuning);
 }
 
 const norm = (v) => { const n = Math.hypot(...v); return n > 0 ? v.map((x) => x / n) : v; };
 
 // Acordes propios de cada tonalidad (grado → tipos que encajan)
 const DIATONIC = {
-  major: { 0: ['maj', 'maj7', 'sus2', 'sus4'], 2: ['min', 'm7'], 4: ['min', 'm7'], 5: ['maj', 'maj7', 'sus2'], 7: ['maj', '7', 'sus4'], 9: ['min', 'm7'], 11: ['dim'] },
-  minor: { 0: ['min', 'm7'], 2: ['dim'], 3: ['maj', 'maj7'], 5: ['min', 'm7'], 7: ['min', 'maj', '7'], 8: ['maj', 'maj7'], 10: ['maj', '7'] },
+  major: { 0: ['maj', 'maj7', 'sus2', 'sus4'], 2: ['min', 'm7'], 4: ['min', 'm7'], 5: ['maj', 'maj7', 'sus2'], 7: ['maj', '7', 'sus4'], 9: ['min', 'm7'], 11: ['dim', 'm7b5', 'dim7'] },
+  minor: { 0: ['min', 'm7'], 2: ['dim', 'm7b5'], 3: ['maj', 'maj7'], 5: ['min', 'm7'], 7: ['min', 'maj', '7'], 8: ['maj', 'maj7'], 10: ['maj', '7'], 11: ['dim', 'dim7'] },
 };
 /** ¿El acorde pertenece a la tonalidad {root, mode}? */
 export function inKey(ch, key) {
@@ -99,8 +134,10 @@ export function chordScores({ chroma, bass }, key = null, keyBonus = 0.045) {
   return TEMPLATES.map((t) => {
     let s = 0;
     for (let i = 0; i < 12; i++) s += c[i] * t.v[i];
-    const bassBoost = bSum > 0 ? 0.12 * b[t.root] : 0;
-    const keyBoost = key && inKey(t, key) ? keyBonus : 0;
+    const bassBoost = bSum > 0 ? 0.16 * b[t.root] : 0;
+    // Los disminuidos son cromáticos de paso (llevan a un acorde medio tono arriba):
+    // reciben medio empujón aunque no sean de la tonalidad, para no perder siempre.
+    const keyBoost = !key ? 0 : inKey(t, key) ? keyBonus : t.type === 'dim7' || t.type === 'dim' ? keyBonus * 0.6 : 0;
     return s + bassBoost + keyBoost - t.cost;
   });
 }
@@ -113,7 +150,55 @@ export function bestChord(frame, key = null) {
   return { root: TEMPLATES[k].root, type: TEMPLATES[k].type, score: sc[k], scores: sc };
 }
 
-const TYPE_ORDER = Object.keys(CHORD_TYPES);
+const TYPE_ORDER = Object.keys(CHORD_TYPES); // ojo: JS pone '7' (clave numérica) la primera
+/** Posición de {root, type} en el vector de puntuaciones de chordScores. */
+export const templateIndex = (root, type) => root * TYPE_ORDER.length + TYPE_ORDER.indexOf(type);
+
+/**
+ * Seguidor de acordes en vivo (Viterbi «en línea»): acumula evidencia y solo cambia de acorde
+ * cuando el nuevo gana con claridad durante un rato; un cambio muy claro pasa enseguida.
+ * Además, cada acorde se mantiene al menos `minHold` segundos.
+ */
+export class ChordTracker {
+  constructor({ sharpness = 40, switchCost = 9, minHold = 0.6, decide = 0.6 } = {}) {
+    // decide: ventaja acumulada (fracción de switchCost) que necesita un acorde para desbancar al actual
+    Object.assign(this, { sharpness, switchCost, minHold, decide });
+    this.reset();
+  }
+  reset() { this.alpha = null; this.current = null; this.since = -Infinity; this.start = null; }
+  /** scores: puntuaciones de chordScores. Devuelve {chord, changed, runnerUp, margin}. */
+  update(scores, t) {
+    const n = scores.length;
+    if (!this.alpha) this.alpha = new Float64Array(n);
+    let bestPrev = 0;
+    for (let i = 1; i < n; i++) if (this.alpha[i] > this.alpha[bestPrev]) bestPrev = i;
+    const jump = this.alpha[bestPrev] - this.switchCost;
+    let top = 0, second = -1;
+    for (let i = 0; i < n; i++) {
+      this.alpha[i] = Math.max(this.alpha[i], jump) + this.sharpness * scores[i];
+    }
+    for (let i = 1; i < n; i++) if (this.alpha[i] > this.alpha[top]) top = i;
+    for (let i = 0; i < n; i++) if (i !== top && (second < 0 || this.alpha[i] > this.alpha[second])) second = i;
+    const mx = this.alpha[top];
+    for (let i = 0; i < n; i++) this.alpha[i] = Math.max(this.alpha[i] - mx, -60); // normalizar
+    let changed = false;
+    if (this.start === null) this.start = t;
+    const tpl0 = (i) => ({ root: TEMPLATES[i].root, type: TEMPLATES[i].type });
+    // al empezar, esperar un poco de evidencia antes de mostrar el primer acorde
+    if (this.current === null && t - this.start < this.minHold * 0.6) {
+      return { chord: null, changed: false, runnerUp: tpl0(second), margin: 0 };
+    }
+    const lead = this.current === null ? Infinity : this.alpha[top] - this.alpha[this.current];
+    if (this.current === null || (top !== this.current && t - this.since >= this.minHold && lead >= this.decide * this.switchCost)) {
+      changed = this.current !== top;
+      this.current = top;
+      this.since = t;
+    }
+    const tpl = (i) => ({ root: TEMPLATES[i].root, type: TEMPLATES[i].type });
+    const rival = top === this.current ? second : top;
+    return { chord: tpl(this.current), changed, runnerUp: tpl(rival), margin: (this.alpha[this.current] - this.alpha[rival]) / this.sharpness };
+  }
+}
 const SIMPLER = { '7': 'maj', maj7: 'maj', m7: 'min' };
 /**
  * Si el mejor acorde es una cuatriada y su triada puntúa casi igual, devuelve la triada.
@@ -172,6 +257,11 @@ export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14,
   return mergeShort(segs, 0.35);
 }
 
+// Familias: mismo acorde con distinto «matiz» (séptima, suspensión…)
+const FAMILY = { maj: 'M', '7': 'M', maj7: 'M', sus2: 'M', sus4: 'M', aug: 'A', min: 'm', m7: 'm', dim: 'd', dim7: 'd', m7b5: 'd' };
+/** ¿Son el mismo acorde salvo el matiz? (Lam y Lam7, Sol y Sol7, Sidim y Sidim7…) */
+export const sameFamily = (a, b) => !!a && !!b && a.root === b.root && FAMILY[a.type] === FAMILY[b.type];
+
 export const sameChord = (a, b) => (a === null && b === null) || (a && b && a.root === b.root && a.type === b.type);
 
 function mergeShort(segs, minDur) {
@@ -201,6 +291,42 @@ export function detectKey(chroma) {
       const rot = Array.from({ length: 12 }, (_, i) => prof[(i - r + 12) % 12]);
       const c = corr(Array.from(chroma), rot);
       if (!best || c > best.score) best = { root: r, mode, score: c };
+    }
+  }
+  return best;
+}
+
+/**
+ * Afina la tonalidad con los acordes encontrados (como haría un músico): gana la tonalidad
+ * en la que encaja más tiempo de acordes, con un extra para su acorde de tónica y para el
+ * último acorde. El cromagrama solo desempata.
+ * @param segs [{start,end,chord}]  @param chromaKey resultado de detectKey
+ */
+export function keyFromChords(segs, chromaKey = null) {
+  const total = segs.reduce((t, s) => t + (s.chord ? s.end - s.start : 0), 0);
+  if (total < 4) return chromaKey;
+  const last = [...segs].reverse().find((s) => s.chord)?.chord;
+  const first = segs.find((s) => s.chord)?.chord;
+  let best = null;
+  for (let root = 0; root < 12; root++) {
+    for (const mode of ['major', 'minor']) {
+      const k = { root, mode };
+      const tonic = { root, type: mode === 'major' ? 'maj' : 'min' };
+      let sc = 0;
+      for (const s of segs) {
+        if (!s.chord) continue;
+        const d = s.end - s.start;
+        if (inKey(s.chord, k)) sc += d;
+        if (s.chord.root === root && (s.chord.type === tonic.type || (mode === 'major' ? ['maj7', 'sus2', 'sus4'] : ['m7']).includes(s.chord.type))) sc += 0.5 * d;
+        // séptima de dominante (V7): apunta a su tónica, la pista más fuerte de la tonalidad
+        if (s.chord.type === '7' && (s.chord.root - root + 12) % 12 === 7) sc += 0.5 * d;
+      }
+      sc /= total;
+      if (last && last.root === root && inKey(last, k) && (last.type === tonic.type || last.type === 'maj7' || last.type === 'm7')) sc += 0.08;
+      // las canciones suelen empezar en la tónica
+      if (first && first.root === root && sameFamily(first, tonic)) sc += 0.08;
+      if (chromaKey && chromaKey.root === root && chromaKey.mode === mode) sc += 0.05;
+      if (!best || sc > best.score) best = { root, mode, score: sc };
     }
   }
   return best;
@@ -275,19 +401,34 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
     onset.push(Math.max(0, le - prevE));
     prevE = le;
   }
+  // 1ª pasada: picos de cada tramo y afinación global de la grabación
+  const peaksPerFrame = [];
+  const tuneAcc = { x: 0, y: 0 };
   for (let f = 0; f < total; f++) {
     magnitudeSpectrum(x, f * hop, N, mags);
-    const fr = chromaFromMagnitudes(mags, sr, N);
+    const pk = spectralPeaks(mags, sr, N);
+    peaksPerFrame.push(pk);
+    tuningOf(pk, tuneAcc);
+    if (f % 40 === 0) { onProgress((0.9 * f) / total); await new Promise((r) => setTimeout(r, 0)); }
+  }
+  const tuning = tuningCents(tuneAcc);
+  // 2ª pasada (barata): cromagramas corregidos por la afinación
+  for (const pk of peaksPerFrame) {
+    const fr = chromaFromPeaks(pk, tuning);
     frames.push(fr);
     for (let i = 0; i < 12; i++) keyChroma[i] += fr.chroma[i];
-    if (f % 40 === 0) { onProgress(f / total); await new Promise((r) => setTimeout(r, 0)); }
   }
   onProgress(1);
   const hopS = hop / sr;
   const tempo = estimateTempo(onset, oh / sr);
-  // primero la tonalidad; después los acordes, prefiriendo los que encajan en ella
-  const key = detectKey(keyChroma);
+  // tonalidad por cromagrama → acordes → tonalidad afinada con los acordes → acordes otra vez
+  let key = detectKey(keyChroma);
   let chords = decodeChords(frames, hopS, { key });
+  const refined = keyFromChords(chords, key);
+  if (refined && (refined.root !== key.root || refined.mode !== key.mode)) {
+    key = refined;
+    chords = decodeChords(frames, hopS, { key });
+  }
   if (tempo) chords = snapToBeats(chords, tempo.beats);
-  return { duration: x.length / sr, chords, key, bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
+  return { duration: x.length / sr, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
 }
