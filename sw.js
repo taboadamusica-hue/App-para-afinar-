@@ -1,6 +1,6 @@
 // Service worker: funciona sin conexión.
-const CACHE = 'musicman-v7';
-const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png', 'privacy.html', 'support.html', 'fonts/figtree-latin.woff2',
+const CACHE = 'musicman-v8';
+const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/favicon-ondam.svg', 'icons/ondam-32.png', 'icons/apple-touch-ondam.png', 'privacy.html', 'support.html', 'fonts/figtree-latin.woff2',
   'js/app.js', 'js/pitch.js', 'js/analysis.js', 'js/audio.js', 'js/db.js', 'js/draw.js', 'js/tracker.js', 'js/fft.js', 'js/chords.js', 'js/chordshapes.js', 'js/chordsview.js', 'js/metronome.js', 'js/metroview.js', 'js/native.js'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())));

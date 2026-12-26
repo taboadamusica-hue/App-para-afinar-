@@ -184,7 +184,7 @@ Filas por semitono (las notas de la escala, teñidas de verde), bloques de nota 
 
 ## Icono
 
-**Onda M:** una M trazada como la curva de tono, en menta (#4ade9a) sobre el fondo de la app (#0e0e10), que termina en un punto blanco: la nota ya afinada. Fuente: `icons/app-icon.svg` (cuadrado, para iOS) e `icons/icon.svg` (con esquinas, para la web). Nunca se usa con letras caligráficas ni como logotipo de texto.
+**Onda M:** una M trazada como la curva de tono, en menta (#4ade9a) sobre el fondo de la app (#0e0e10), que termina en un punto blanco: la nota ya afinada. Fuente: `icons/app-icon.svg` (cuadrado, para iOS) ; `icons/favicon-ondam.svg` (con esquinas y la onda más grande, para pestañas y la web, con PNG de 32 a 512 px). Si cambia el icono, cambia también el nombre de archivo: los navegadores guardan el icono de pestaña por su nombre. Nunca se usa con letras caligráficas ni como logotipo de texto.
 
 ## Do's and Don'ts
 
