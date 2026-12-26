@@ -6,7 +6,7 @@
 //  - Descarta lecturas aisladas que saltan y vuelven (un solo frame).
 //  - Mantiene la última nota durante microcortes de la señal.
 //  - Histéresis en el nombre de la nota para que no parpadee entre dos.
-import { freqToMidi, midiToFreq } from './pitch.js';
+import { freqToMidi, midiToFreq } from './pitch.js?v=17';
 
 export class OneEuro {
   constructor(minCutoff = 1, beta = 0.05, dCutoff = 1) {

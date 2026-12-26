@@ -3,7 +3,7 @@
 // Método: cromagrama (energía de las 12 notas) → comparación con plantillas de acordes
 // (incluyendo armónicos) + bajo → suavizado temporal con Viterbi. Tonalidad con perfiles
 // de Krumhansl-Schmuckler. Tempo por autocorrelación de la envolvente de ataques.
-import { magnitudeSpectrum } from './fft.js';
+import { magnitudeSpectrum } from './fft.js?v=17';
 
 export const CHORD_TYPES = {
   maj: { iv: [0, 4, 7], suffix: { latin: '', english: '' }, cost: 0 },

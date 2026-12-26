@@ -55,7 +55,10 @@ Necesita HTTPS o `localhost` para el micrófono:
 ```bash
 npm start   # http://localhost:8080
 npm test    # pruebas del detector, el seguimiento y el análisis
+npm run version:bump   # antes de publicar: nueva versión en CSS, JS y caché
 ```
+
+Cada publicación debe subir la versión (`npm run version:bump`): pone `?v=N` en la hoja de estilos, en todos los módulos y en la caché del modo sin conexión, para que el navegador nunca mezcle archivos de versiones distintas.
 
 Publicada con GitHub Pages: https://taboadamusica-hue.github.io/App-para-afinar-/
 

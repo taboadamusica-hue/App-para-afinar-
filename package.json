@@ -10,7 +10,8 @@
     "build:web": "node scripts/build-web.mjs",
     "ios:sync": "npm run build:web && npm run cap -- sync ios",
     "ios:open": "npm run cap -- open ios",
-    "cap": "npx -y -p node@24 -- node node_modules/@capacitor/cli/bin/capacitor"
+    "cap": "npx -y -p node@24 -- node node_modules/@capacitor/cli/bin/capacitor",
+    "version:bump": "node scripts/version.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.2.1",

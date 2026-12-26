@@ -1,6 +1,6 @@
 // Pantalla «Metrónomo».
-import { haptic } from './native.js';
-import { Metronome, TIME_SIGNATURES, SUBDIVISIONS, SOUND_NAMES, tempoName, clampBpm, tapTempo, defaultAccents, nextAccent } from './metronome.js';
+import { haptic } from './native.js?v=17';
+import { Metronome, TIME_SIGNATURES, SUBDIVISIONS, SOUND_NAMES, tempoName, clampBpm, tapTempo, defaultAccents, nextAccent } from './metronome.js?v=17';
 
 export function initMetronome({ $, engine, settings, saveSettings }) {
   // Estado persistente (ajustes) — el metrónomo lee este objeto en vivo
