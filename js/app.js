@@ -5,6 +5,7 @@ import { MicEngine } from './audio.js';
 import * as db from './db.js';
 import { initChords } from './chordsview.js';
 import { initMetronome } from './metroview.js';
+import { haptic, isNative, initNative } from './native.js';
 import { drawRoll, drawChart, circumplexSvg, errColor, drawSpectrum, drawSpectrogramColumn, clearSpectrogram, spectrumPeak } from './draw.js';
 
 // ---------- Ajustes ----------
@@ -243,6 +244,7 @@ $('#vtStart').onclick = async () => {
     const best = ranked[0], second = ranked[1];
     fillVoiceList(best.id, best.id);
     $('#vtStep').textContent = 'Listo';
+    haptic('success');
     $('#vtNote').textContent = `${nn(lo)}–${nn(hi)}`;
     $('#vtProgress').style.width = '100%';
     $('#vtResult').innerHTML = `Tu rango cómodo es <b>${nn(lo)}–${nn(hi)}</b>. Te recomendamos <b>${best.name}</b>${second.dist - best.dist < 3 ? ` (o ${second.name})` : ''}. Pulsa Guardar o elige otra.`;
@@ -347,7 +349,7 @@ function paintGuitarTuner() {
   const a = Math.abs(cents);
   if (a <= 4) {
     guitar.okSince ??= live.t;
-    if (live.t - guitar.okSince > 0.5) guitar.tuned.add(i);
+    if (live.t - guitar.okSince > 0.5 && !guitar.tuned.has(i)) { guitar.tuned.add(i); haptic('success'); }
   } else guitar.okSince = null;
   paintGuitarStrings(i);
   paintMeter('g', {
@@ -526,6 +528,7 @@ $('#sRec').onclick = async () => {
   if (!(await startMic())) return;
   engine.startRecording(settings.saveAudio);
   recording = { center: 62 };
+  haptic('medium');
   $('#sRec').classList.add('recording');
   $('#sNow').textContent = 'Grabando… canta';
 };
@@ -550,6 +553,7 @@ function drawRecordingRoll() {
 }
 
 async function stopTake() {
+  haptic('medium');
   const res = await engine.stopRecording();
   recording = null;
   $('#sRec').classList.remove('recording');
@@ -916,6 +920,7 @@ bindSettings();
 drawRoll($('#tRoll'), { points: [], t0: 0, t1: 6, lo: 53, hi: 67, keyPc: settings.tunerKey, scale: settings.tunerScale, notation: settings.notation });
 requestAnimationFrame(frameLoop);
 window.addEventListener('resize', () => view === 'progress' && renderProgress());
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+initNative();
+if (!isNative() && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Exponer para pruebas manuales
 window.musicman = { engine, db, go };

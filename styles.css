@@ -560,3 +560,9 @@ dialog.sheet { max-height: 92vh; overflow-y: auto; }
 .trainer-row .with-unit { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .trainer-row .with-unit input { flex: 1; min-width: 0; text-align: right; }
 .trainer-row.off { opacity: .45; }
+
+/* ---------- App nativa (iOS) ---------- */
+html.native, html.native body { overscroll-behavior: none; }
+html.native body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html.native input, html.native select, html.native textarea { -webkit-user-select: text; user-select: text; }
+.link { color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--surface-3); }

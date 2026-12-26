@@ -1,4 +1,5 @@
 // Pantalla «Metrónomo».
+import { haptic } from './native.js';
 import { Metronome, TIME_SIGNATURES, SUBDIVISIONS, SOUND_NAMES, tempoName, clampBpm, tapTempo, defaultAccents, nextAccent } from './metronome.js';
 
 export function initMetronome({ $, engine, settings, saveSettings }) {
@@ -68,6 +69,7 @@ export function initMetronome({ $, engine, settings, saveSettings }) {
   }
   const taps = [];
   $('#mTap').onclick = () => {
+    haptic('light');
     taps.push(performance.now());
     if (taps.length > 12) taps.shift();
     const b = tapTempo(taps);

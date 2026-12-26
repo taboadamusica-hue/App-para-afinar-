@@ -55,6 +55,17 @@ npm test    # pruebas del detector, el seguimiento y el análisis
 
 Publicada con GitHub Pages: https://taboadamusica-hue.github.io/App-para-afinar-/
 
+## App de iOS (App Store)
+
+La app está empaquetada para iPhone con Capacitor (`ios/`). Guía completa de publicación, con los textos de la ficha: **[APP_STORE.md](APP_STORE.md)**.
+
+```bash
+npm run ios:sync   # copia la app web a www/ y la sincroniza con el proyecto de iOS
+npm run ios:open   # abre el proyecto en Xcode (en un Mac)
+```
+
+Sin Mac: GitHub → Actions → **iOS** compila la app y, con los secretos de App Store Connect, la sube a TestFlight.
+
 ## Código
 
 - `js/pitch.js` — detector de tono YIN, notas, escalas y afinaciones de guitarra.
@@ -64,6 +75,7 @@ Publicada con GitHub Pages: https://taboadamusica-hue.github.io/App-para-afinar-
 - `js/draw.js` — rollo de piano, gráficas, espectro y espectrograma.
 - `js/fft.js`, `js/chords.js` — FFT, cromagrama, reconocimiento de acordes (plantillas + Viterbi), tonalidad y tempo.
 - `js/metronome.js`, `js/metroview.js` — metrónomo (programación precisa con Web Audio) y su pantalla.
+- `js/native.js` — integración nativa (vibración, ajustes de la app de iOS).
 - `js/chordshapes.js`, `js/chordsview.js` — diagramas de guitarra y piano, y la pantalla Acordes.
 - `js/app.js` — interfaz.
 

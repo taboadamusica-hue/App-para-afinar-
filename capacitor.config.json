@@ -1,0 +1,25 @@
+{
+  "appId": "com.taboadamusica.musicman",
+  "appName": "MUSIC MAN",
+  "webDir": "www",
+  "backgroundColor": "#0e0e10",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0e0e10",
+    "scrollEnabled": true,
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "launchAutoHide": true,
+      "backgroundColor": "#0e0e10",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0e0e10",
+      "overlaysWebView": true
+    }
+  }
+}
