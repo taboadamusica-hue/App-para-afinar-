@@ -283,3 +283,31 @@ test('riffs: la raíz que repite el riff manda (Do, no Lam7; Fa, no Rem7)', asyn
     assert.ok(long.includes('Do') && long.includes('Fa'), kind);
   }
 });
+
+test('armadura, acorde central y relativa', async () => {
+  const { keySignature, chordName } = await import('../js/chords.js');
+  const s = (root, mode, shift = 0) => keySignature({ root, mode }, 'latin', shift);
+  assert.deepEqual([s(0, 'major').count, s(0, 'major').accidental], [0, null]);           // Do mayor
+  assert.deepEqual(s(7, 'major').notes, ['Fa#']);                                         // Sol mayor
+  assert.deepEqual(s(2, 'major').notes, ['Fa#', 'Do#']);                                  // Re mayor
+  assert.deepEqual(s(5, 'major').notes, ['Sib']);                                         // Fa mayor
+  assert.deepEqual(s(3, 'major').notes, ['Sib', 'Mib', 'Lab']);                           // Mib mayor
+  assert.deepEqual(s(9, 'minor').notes, []);                                              // La menor = Do mayor
+  assert.deepEqual(s(4, 'minor').notes, ['Fa#']);                                         // Mi menor = Sol mayor
+  assert.deepEqual(s(2, 'minor').notes, ['Sib']);                                         // Re menor = Fa mayor
+  assert.equal(chordName(s(0, 'major').tonic), 'Do');
+  assert.equal(chordName(s(9, 'minor').tonic), 'Lam');
+  assert.deepEqual(s(0, 'major').relative, { root: 9, mode: 'minor' });
+  assert.deepEqual(s(0, 'major', 2).notes, ['Fa#', 'Do#']);                               // Do +2 = Re mayor
+});
+
+test('acordes principales: agrupa matices y ordena por tiempo', async () => {
+  const { chordShare, chordName } = await import('../js/chords.js');
+  const segs = [
+    { start: 0, end: 6, chord: { root: 0, type: 'maj' } }, { start: 6, end: 8, chord: { root: 0, type: '7' } },
+    { start: 8, end: 10, chord: { root: 5, type: 'maj' } }, { start: 10, end: 11, chord: null }, { start: 11, end: 12, chord: { root: 9, type: 'm7' } },
+  ];
+  const sh = chordShare(segs);
+  assert.deepEqual(sh.map((x) => chordName(x.chord)), ['Do', 'Fa', 'Lam']);
+  assert.ok(Math.abs(sh[0].share - 8 / 11) < 1e-9);
+});

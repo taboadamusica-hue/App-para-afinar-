@@ -1,8 +1,8 @@
 // Pantalla «Acordes»: tocar en vivo, escuchar una canción por el micro y analizar archivos.
-import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, ANALYSIS_VERSION, detectKey, keyFromChords, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js?v=17';
-import { guitarSvg, pianoSvg } from './chordshapes.js?v=17';
+import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, ANALYSIS_VERSION, detectKey, keyFromChords, keySignature, chordShare, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js?v=18';
+import { guitarSvg, pianoSvg } from './chordshapes.js?v=18';
 
-export function initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive }) {
+export function initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive, onPractice = () => {} }) {
   const notation = () => settings.notation;
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   let mode = settings.chMode || 'live';
@@ -314,7 +314,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
   $('#chTrUp').onclick = () => { song.transpose = Math.min(6, (song.transpose || 0) + 1); persist(); paintSong(true); };
   $('#chTrDown').onclick = () => { song.transpose = Math.max(-6, (song.transpose || 0) - 1); persist(); paintSong(true); };
   capoSel.onchange = () => { song.capo = +capoSel.value; persist(); paintSong(true); };
-  $('#chSpeed').onchange = (e) => { audio.playbackRate = +e.target.value; };
+  $('#chSpeed').onchange = (e) => { audio.playbackRate = +e.target.value; if (song) paintInfo(); };
   document.querySelectorAll('input[name=chInst]').forEach((r) => (r.onchange = () => { paintSong(true); paintLive(); }));
 
   let loop = null;
@@ -337,6 +337,29 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     return i;
   }
 
+  // ---------- Tonalidad, armadura, acordes principales y tempo ----------
+  const bpmOf = () => (song?.result?.bpm ? song.result.bpm * (song.bpmFactor || 1) : null);
+  function paintInfo() {
+    const r = song.result, tr = song.transpose || 0, n = notation();
+    const sig = keySignature(r.key, n, tr);
+    const sigText = sig.count === 0 ? 'Sin alteraciones' : `${sig.count} ${sig.accidental === '#' ? '♯' : '♭'}`;
+    const share = chordShare(r.chords).slice(0, 5);
+    const bpm = bpmOf(), rate = audio.playbackRate || 1, practice = bpm ? Math.round(bpm * rate) : null;
+    // línea compacta arriba (siempre a la vista) y panel completo debajo del reproductor
+    $('#chMeta').innerHTML = `<span class="chip">${keyName(r.key, n, tr)}</span><span class="chip">${sig.count ? `${sig.count}${sig.accidental === '#' ? '♯' : '♭'}` : 'Sin alteraciones'}</span>${bpm ? `<span class="chip">${Math.round(bpm)} BPM</span>` : ''}<span class="chip">${fmt(r.duration)}</span>${capo() ? `<span class="chip">Cejilla ${capo()}: formas mostradas</span>` : ''}`;
+    $('#chInfo').innerHTML = `
+      <div class="si-box"><span>Tonalidad</span><b>${keyName(r.key, n, tr)}</b>
+        <small>Gira en torno a <b>${chordName(sig.tonic, n)}</b> · relativa: ${keyName(sig.relative, n)}</small></div>
+      <div class="si-box"><span>Armadura</span><b>${sigText}</b><small>${sig.notes.length ? sig.notes.join(' · ') : 'Ni sostenidos ni bemoles'}</small></div>
+      <div class="si-box si-tempo-box"><span>Tempo</span><b>${bpm ? `${Math.round(bpm)} BPM` : '—'}</b>
+        ${bpm ? `<div class="si-tempo-row" role="group" aria-label="Corregir tempo detectado">
+          <button data-f="0.5" aria-pressed="${song.bpmFactor === 0.5}">½×</button><button data-f="1" aria-pressed="${!song.bpmFactor || song.bpmFactor === 1}">Tal cual</button><button data-f="2" aria-pressed="${song.bpmFactor === 2}">2×</button></div>` : '<small>No se ha podido detectar</small>'}</div>
+      ${share.length ? `<div class="si-box si-wide"><span>Acordes principales</span><div class="si-share">${share.map((x) => `<span>${label(x.chord)}<small>${Math.round(x.share * 100)} %</small></span>`).join('')}</div></div>` : ''}
+      ${bpm ? `<button id="chPractice" class="btn btn-light practice-btn si-wide">Practicar con el metrónomo a ${practice} BPM${rate !== 1 ? ` (velocidad ${String(rate).replace('.', ',')}×)` : ''}</button>` : ''}`;
+    $('#chInfo').querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { song.bpmFactor = +b.dataset.f; persist(); paintInfo(); }));
+    $('#chPractice')?.addEventListener('click', () => { audio.pause(); onPractice(practice); });
+  }
+
   let lastIdx = -1;
   function paintSong(full = false) {
     if (!song) return;
@@ -347,7 +370,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     if (full) {
       const tr = song.transpose || 0;
       $('#chTr').textContent = tr > 0 ? `+${tr}` : String(tr);
-      $('#chMeta').innerHTML = `<span class="chip">${keyName(r.key, notation(), tr)}</span>${r.bpm ? `<span class="chip">${r.bpm} BPM</span>` : ''}<span class="chip">${fmt(r.duration)}</span>${capo() ? `<span class="chip">Cejilla ${capo()}: formas mostradas</span>` : ''}`;
+      paintInfo();
       buildTimeline(segs, r.duration);
       const uniq = [];
       for (const s of segs) if (s.chord && !uniq.some((u) => sameChord(u, s.chord))) uniq.push(s.chord);

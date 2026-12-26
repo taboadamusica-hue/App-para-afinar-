@@ -607,3 +607,19 @@ html.native input, html.native select, html.native textarea { -webkit-user-selec
 .reanalyze-btn { margin-top: 12px; height: 40px; padding: 0 16px; font-size: 14px; }
 .reanalyze-btn svg { width: 18px; height: 18px; }
 .reanalyze-btn:disabled { opacity: .7; }
+
+/* ---------- Acordes: tonalidad, armadura y tempo ---------- */
+.song-info { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.si-box { background: var(--surface); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+.si-box > span { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.si-box > b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; margin-top: 1px; line-height: 1.2; }
+.si-box > small { display: block; font-size: 12.5px; color: var(--muted); font-weight: 500; margin-top: 2px; line-height: 1.35; }
+.si-tempo-row { display: flex; gap: 6px; margin-top: 6px; }
+.si-tempo-row button { flex: 1; height: 28px; border: 0; border-radius: 8px; background: var(--surface-2); color: var(--text); font: 700 12.5px var(--font); cursor: pointer; }
+.si-tempo-row button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.si-wide { grid-column: 1 / -1; }
+.si-share { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.si-share span { background: var(--surface-2); border-radius: 8px; padding: 4px 9px; font-weight: 700; font-size: 14px; }
+.si-share span small { font-weight: 600; color: var(--muted); font-size: 12px; margin-left: 3px; }
+.practice-btn { margin-top: 10px; width: 100%; }
+@media (max-width: 420px) { .song-info { grid-template-columns: 1fr 1fr; } .si-tempo-box { grid-column: 1 / -1; } }

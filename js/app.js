@@ -1,12 +1,12 @@
 // MUSIC MAN — interfaz principal.
-import { freqToMidi, midiToFreq, noteName, nearestScaleMidi, nearestString, NOTE_NAMES, SCALES, GUITAR_TUNINGS, VOICE_TYPES, voiceType, suggestVoiceTypes } from './pitch.js?v=17';
-import { analyzeTake, scoreSustain, scoreSequence, EMOTION_LIST } from './analysis.js?v=17';
-import { MicEngine } from './audio.js?v=17';
-import * as db from './db.js?v=17';
-import { initChords } from './chordsview.js?v=17';
-import { initMetronome } from './metroview.js?v=17';
-import { haptic, isNative, initNative } from './native.js?v=17';
-import { drawRoll, drawChart, circumplexSvg, errColor, drawSpectrum, drawSpectrogramColumn, clearSpectrogram, spectrumPeak } from './draw.js?v=17';
+import { freqToMidi, midiToFreq, noteName, nearestScaleMidi, nearestString, NOTE_NAMES, SCALES, GUITAR_TUNINGS, VOICE_TYPES, voiceType, suggestVoiceTypes } from './pitch.js?v=18';
+import { analyzeTake, scoreSustain, scoreSequence, EMOTION_LIST } from './analysis.js?v=18';
+import { MicEngine } from './audio.js?v=18';
+import * as db from './db.js?v=18';
+import { initChords } from './chordsview.js?v=18';
+import { initMetronome } from './metroview.js?v=18';
+import { haptic, isNative, initNative } from './native.js?v=18';
+import { drawRoll, drawChart, circumplexSvg, errColor, drawSpectrum, drawSpectrogramColumn, clearSpectrogram, spectrumPeak } from './draw.js?v=18';
 
 // ---------- Ajustes ----------
 const DEFAULTS = { notation: 'latin', a4: 440, sensitivity: 5, saveAudio: true, tunerKey: 0, tunerScale: 'chromatic', exRoot: 57, guitarTuning: 'standard', spRange: 'voice', spHold: true, voiceType: null, voicePrompted: false };
@@ -905,7 +905,9 @@ $('#wipeBtn').onclick = async () => {
 };
 
 // ---------- Acordes ----------
-const chords = initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive: () => view === 'chords' });
+const chords = initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive: () => view === 'chords',
+  // «Practicar a este tempo»: lleva el BPM de la canción al metrónomo
+  onPractice: (bpm) => { metronome.setBpm(bpm); go('metro'); toast(`Metrónomo a ${Math.round(bpm)} BPM`); } });
 // El metrónomo sigue sonando aunque cambies de pestaña
 const metronome = initMetronome({ $, engine, settings, saveSettings });
 document.addEventListener('keydown', (e) => {

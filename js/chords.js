@@ -3,7 +3,7 @@
 // Método: cromagrama (energía de las 12 notas) → comparación con plantillas de acordes
 // (incluyendo armónicos) + bajo → suavizado temporal con Viterbi. Tonalidad con perfiles
 // de Krumhansl-Schmuckler. Tempo por autocorrelación de la envolvente de ataques.
-import { magnitudeSpectrum } from './fft.js?v=17';
+import { magnitudeSpectrum } from './fft.js?v=18';
 
 export const CHORD_TYPES = {
   maj: { iv: [0, 4, 7], suffix: { latin: '', english: '' }, cost: 0 },
@@ -33,6 +33,41 @@ export function chordName(ch, notation = 'latin', shift = 0) {
 }
 export const keyName = (k, notation = 'latin', shift = 0) =>
   `${ROOTS[notation][(((k.root + shift) % 12) + 12) % 12]} ${k.mode === 'major' ? (notation === 'latin' ? 'mayor' : 'major') : (notation === 'latin' ? 'menor' : 'minor')}`;
+// Armadura: sostenidos (+) o bemoles (−) de cada tonalidad mayor por su tónica (círculo de quintas)
+const MAJOR_SIG = { 0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: 6, 1: -5, 8: -4, 3: -3, 10: -2, 5: -1 };
+const SHARP_ORDER = { latin: ['Fa#', 'Do#', 'Sol#', 'Re#', 'La#', 'Mi#', 'Si#'], english: ['F#', 'C#', 'G#', 'D#', 'A#', 'E#', 'B#'] };
+const FLAT_ORDER = { latin: ['Sib', 'Mib', 'Lab', 'Reb', 'Solb', 'Dob', 'Fab'], english: ['Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb', 'Fb'] };
+/**
+ * Armadura de una tonalidad {root, mode} (con transposición opcional).
+ * @returns {{count:number, accidental:'#'|'b'|null, notes:string[], relative:{root,mode}, tonic:{root,type}}}
+ */
+export function keySignature(key, notation = 'latin', shift = 0) {
+  const root = (((key.root + shift) % 12) + 12) % 12;
+  const majorRoot = key.mode === 'major' ? root : (root + 3) % 12; // la menor comparte armadura con su relativa mayor
+  const n = MAJOR_SIG[majorRoot];
+  const notes = n > 0 ? SHARP_ORDER[notation].slice(0, n) : n < 0 ? FLAT_ORDER[notation].slice(0, -n) : [];
+  return {
+    count: Math.abs(n), accidental: n > 0 ? '#' : n < 0 ? 'b' : null, notes,
+    relative: key.mode === 'major' ? { root: (root + 9) % 12, mode: 'minor' } : { root: (root + 3) % 12, mode: 'major' },
+    tonic: { root, type: key.mode === 'major' ? 'maj' : 'min' },
+  };
+}
+
+/** Acordes que más suenan: [{chord, seconds, share}] ordenado, agrupando matices (Do7 cuenta como Do). */
+export function chordShare(segs) {
+  const tally = new Map();
+  let total = 0;
+  for (const sg of segs) {
+    if (!sg.chord) continue;
+    const d = sg.end - sg.start;
+    const fam = { root: sg.chord.root, type: FAMILY[sg.chord.type] === 'm' ? 'min' : FAMILY[sg.chord.type] === 'd' ? 'dim' : FAMILY[sg.chord.type] === 'A' ? 'aug' : 'maj' };
+    const k = `${fam.root}:${fam.type}`;
+    tally.set(k, { chord: fam, seconds: (tally.get(k)?.seconds || 0) + d });
+    total += d;
+  }
+  return [...tally.values()].map((x) => ({ ...x, share: total ? x.seconds / total : 0 })).sort((a, b) => b.seconds - a.seconds);
+}
+
 export const chordNotes = (ch) => CHORD_TYPES[ch.type].iv.map((i) => (ch.root + i) % 12);
 
 // Plantillas: cada nota del acorde aporta también su 3er y 5º armónico (quinta y tercera arriba)
