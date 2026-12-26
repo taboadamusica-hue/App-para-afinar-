@@ -3,7 +3,45 @@
 // Método: cromagrama (energía de las 12 notas) → comparación con plantillas de acordes
 // (incluyendo armónicos) + bajo → suavizado temporal con Viterbi. Tonalidad con perfiles
 // de Krumhansl-Schmuckler. Tempo por autocorrelación de la envolvente de ataques.
-import { magnitudeSpectrum } from './fft.js?v=18';
+import { magnitudeSpectrum } from './fft.js?v=19';
+
+/**
+ * Parámetros del reconocimiento, en dos perfiles (ver bench/):
+ *  - band: grabaciones con bajista. Ajustado con canciones reales con banda: el bajo y los riffs
+ *    ayudan a encontrar la raíz (Do con una melodía en La sigue siendo Do).
+ *  - solo: guitarra o piano solos, sin bajo. Ajustado con GuitarSet (360 grabaciones anotadas):
+ *    aquí la nota más grave a menudo no es la raíz, así que el bajo apenas pesa.
+ * analyzeSong mide cuánta energía hay por debajo de 78 Hz (donde no llega una guitarra) y mezcla
+ * los dos perfiles. PARAMS son los valores en uso (los modos en vivo usan el perfil «band»).
+ */
+export const PROFILES = {
+  band: {
+    bassBase: 0.08,      // peso mínimo del bajo en la puntuación
+    bassConc: 0.2,       // peso extra del bajo cuando una nota domina el grave
+    bassChordTone: 0.5,  // fracción del refuerzo si el bajo es otra nota del acorde (inversión)
+    keyBonus: 0.045,     // empujón a los acordes de la tonalidad
+    switchPenalty: 0.4,  // coste de cambiar de acorde (canciones)
+    riffCtx: 1.2,        // segundos a cada lado para decidir la raíz de un riff
+    riffBonus: 2.5,      // fuerza de la raíz del riff en el bajo
+    lowVoteExp: 4,       // cuánto más votan las notas más graves
+    simplifyMargin: 0.025, // margen para quedarse con la triada frente a la cuatriada
+    minSegBeats: 1.1,    // duración mínima de un acorde, en pulsos
+  },
+  solo: {
+    bassBase: 0.05, bassConc: 0, bassChordTone: 0, keyBonus: 0.045, switchPenalty: 0.2,
+    riffCtx: 1.2, riffBonus: 0, lowVoteExp: 4, simplifyMargin: 0.025, minSegBeats: 1.1,
+  },
+};
+export const PARAMS = { ...PROFILES.band };
+
+/** Fracción de la energía espectral por debajo de 78 Hz (una guitarra no baja de ~82 Hz; un bajo sí). */
+export function deepBassShare(peaksPerFrame) {
+  let deep = 0, all = 0;
+  for (const pk of peaksPerFrame) for (const p of pk) { all += p.m; if (p.f < 78) deep += p.m; }
+  return all ? deep / all : 0;
+}
+/** 0 = sin bajo (perfil solo) … 1 = con bajista (perfil band). GuitarSet ≤ 1,2 %; canciones con banda ≥ 6 %. */
+export const bandMix = (share) => Math.min(1, Math.max(0, (share - 0.015) / 0.025));
 
 export const CHORD_TYPES = {
   maj: { iv: [0, 4, 7], suffix: { latin: '', english: '' }, cost: 0 },
@@ -184,13 +222,13 @@ export function inKey(ch, key) {
  * Puntuaciones de todos los acordes para un frame (coseno + refuerzo del bajo).
  * Con `key`, los acordes de la tonalidad reciben un pequeño empujón (como un músico de oído).
  */
-export function chordScores({ chroma, bass }, key = null, keyBonus = 0.045) {
+export function chordScores({ chroma, bass }, key = null, keyBonus = PARAMS.keyBonus) {
   const c = norm(chroma), b = norm(bass);
   const bSum = b.reduce((s, x) => s + x, 0);
   // Peso del bajo según lo claro que suene: si una nota domina el grave, decide la raíz.
   // Así un La cantado sobre un Do (La-Do-Mi-Sol, idéntico a Lam7) no gana al Do si el bajo hace Do.
   const conc = bSum > 0 ? Math.max(...b) / bSum : 0;
-  const bassW = 0.08 + 0.2 * conc;
+  const bassW = PARAMS.bassBase + PARAMS.bassConc * conc;
   return TEMPLATES.map((t) => {
     let s = 0;
     for (let i = 0; i < 12; i++) s += c[i] * t.v[i];
@@ -199,7 +237,7 @@ export function chordScores({ chroma, bass }, key = null, keyBonus = 0.045) {
     let bassBoost = 0;
     if (bSum > 0) {
       bassBoost = b[t.root];
-      for (const iv of CHORD_TYPES[t.type].iv) if (iv !== 0) bassBoost += 0.5 * b[(t.root + iv) % 12];
+      for (const iv of CHORD_TYPES[t.type].iv) if (iv !== 0) bassBoost += PARAMS.bassChordTone * b[(t.root + iv) % 12];
       bassBoost *= bassW;
     }
     // Los disminuidos son cromáticos de paso (llevan a un acorde medio tono arriba):
@@ -438,18 +476,22 @@ export function estimateTempo(onset, hop) {
   if (n < 50) return null;
   const mean = onset.reduce((s, x) => s + x, 0) / n;
   const o = onset.map((x) => x - mean);
+  // Autocorrelación de la envolvente de ataques hasta 4 pulsos de 60 BPM
+  const maxLag = Math.min(n - 1, Math.ceil(4 / hop) + 2), acf = new Float64Array(maxLag + 1);
+  for (let L = 1; L <= maxLag; L++) {
+    let s = 0;
+    for (let i = 0; i + L < n; i++) s += o[i] * o[i + L];
+    acf[L] = s / (n - L);
+  }
+  const A = (lag) => { const f = Math.floor(lag), w = lag - f; return f + 1 <= maxLag ? acf[f] * (1 - w) + acf[f + 1] * w : 0; };
+  const peak = (lag) => Math.max(A(lag - 1), A(lag), A(lag + 1));
+  // Un pulso de verdad se repite a 1, 2, 3 y 4 pulsos y suele tener subdivisión a medio pulso;
+  // así se evita confundirlo con 2/3 o 3/2 del tempo (ajustado con GuitarSet: 60 % → 77 % de tempos exactos).
   let best = null;
   for (let bpm = 60; bpm <= 200; bpm += 0.5) {
     const lag = 60 / bpm / hop;
-    let s = 0;
-    for (let i = 0; i + lag * 2 < n; i++) {
-      const j = i + lag, j2 = i + 2 * lag;
-      const v1 = o[Math.floor(j)] * (1 - (j % 1)) + (o[Math.floor(j) + 1] || 0) * (j % 1);
-      const v2 = o[Math.floor(j2)] * (1 - (j2 % 1)) + (o[Math.floor(j2) + 1] || 0) * (j2 % 1);
-      s += o[i] * (v1 + 0.5 * v2);
-    }
-    // preferencia suave por tempos habituales (≈ 90–130)
-    s *= Math.exp(-0.5 * (Math.log2(bpm / 110) / 0.9) ** 2);
+    let s = peak(lag) + peak(2 * lag) + peak(3 * lag) + peak(4 * lag) + peak(lag / 2);
+    s *= Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.5) ** 2); // tempos habituales
     if (!best || s > best.s) best = { bpm, s };
   }
   // fase: desplazamiento que más energía de ataque recoge
@@ -495,7 +537,7 @@ export function mergeShortSegments(segs, minDur) {
  * la séptima (un Do cantado sobre Rem) no convierte el acorde en Rem7; una séptima que suena
  * en todo el acorde, sí.
  */
-export function simplifySegments(segs, frames, hop, key = null, margin = 0.025) {
+export function simplifySegments(segs, frames, hop, key = null, margin = PARAMS.simplifyMargin) {
   return segs.map((sg) => {
     if (!sg.chord || !SIMPLER[sg.chord.type]) return sg;
     const [agg] = groupFrames(frames, hop, [sg.start, sg.end]);
@@ -531,7 +573,7 @@ export function beatBounds(beats, duration) {
  * en un riff de notas sueltas cada pulso tiene una nota grave distinta, pero el riff siempre
  * vuelve a la misma nota más grave, que es la raíz que oye un músico.
  */
-export function groupFrames(frames, hop, bounds, ctxSeconds = 1.2) {
+export function groupFrames(frames, hop, bounds, ctxSeconds = PARAMS.riffCtx) {
   const out = [];
   for (let i = 0; i < bounds.length - 1; i++) {
     const chroma = new Float64Array(12), bass = new Float64Array(12);
@@ -547,7 +589,7 @@ export function groupFrames(frames, hop, bounds, ctxSeconds = 1.2) {
     // votos de este tramo para la raíz: cada instante vota por su nota más grave,
     // y las notas más graves votan con más fuerza
     const votes = new Float64Array(12);
-    for (const fr of lows) votes[fr.lowPc] += (60 / fr.lowF) ** 4;
+    for (const fr of lows) votes[fr.lowPc] += (60 / fr.lowF) ** PARAMS.lowVoteExp;
     let lowPc = -1, best = 0;
     for (let k = 0; k < 12; k++) if (votes[k] > best) { best = votes[k]; lowPc = k; }
     out.push({ chroma, bass, energy: n ? energy / n : 0, votes, lowPc });
@@ -566,7 +608,7 @@ export function groupFrames(frames, hop, bounds, ctxSeconds = 1.2) {
     for (let k = 0; k < 12; k++) if (tally[k] > best) { best = tally[k]; pc = k; }
     if (pc >= 0) {
       const g = out[i].bass, mx = Math.max(...g, 1e-9);
-      g[pc] += 2.5 * mx;
+      g[pc] += PARAMS.riffBonus * mx;
     }
   }
   return out;
@@ -593,14 +635,17 @@ export function snapToBeats(segs, beats) {
  * @param {(p:number)=>void} [onProgress]
  */
 /** Versión del análisis de canciones: si sube, las canciones guardadas ofrecen volver a analizarse. */
-export const ANALYSIS_VERSION = 5;
+export const ANALYSIS_VERSION = 6;
 
 export async function analyzeSong(x, sr, onProgress = () => {}) {
+  return chordsFromFeatures(await songFeatures(x, sr, onProgress));
+}
+
+/** Fase 1 (cara, una vez por canción): picos espectrales, afinación y envolvente de ataques. */
+export async function songFeatures(x, sr, onProgress = () => {}) {
   const N = sr > 30000 ? 8192 : 4096, hop = N / 2;
-  const frames = [];
   const total = Math.max(1, Math.floor((x.length - N) / hop));
   const mags = new Float32Array(N / 2);
-  const keyChroma = new Float64Array(12);
   // envolvente de ataques (flujo de energía en tramos de 512 muestras)
   const oh = 512, onset = [];
   let prevE = 0;
@@ -611,7 +656,6 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
     onset.push(Math.max(0, le - prevE));
     prevE = le;
   }
-  // 1ª pasada: picos de cada tramo y afinación global de la grabación
   const peaksPerFrame = [];
   const tuneAcc = { x: 0, y: 0 };
   for (let f = 0; f < total; f++) {
@@ -621,22 +665,35 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
     tuningOf(pk, tuneAcc);
     if (f % 40 === 0) { onProgress((0.9 * f) / total); await new Promise((r) => setTimeout(r, 0)); }
   }
-  const tuning = tuningCents(tuneAcc);
-  // 2ª pasada (barata): cromagramas corregidos por la afinación
+  onProgress(1);
+  return { peaksPerFrame, tuning: tuningCents(tuneAcc), onset, onsetHop: oh / sr, hopS: hop / sr, duration: x.length / sr };
+}
+
+/** Fase 2 (barata, depende de PARAMS): de los rasgos a los acordes, la tonalidad y el tempo. */
+export function chordsFromFeatures(feat) {
+  const w = bandMix(deepBassShare(feat.peaksPerFrame));
+  for (const k of Object.keys(PROFILES.band)) PARAMS[k] = PROFILES.solo[k] + w * (PROFILES.band[k] - PROFILES.solo[k]);
+  try {
+    return { ...decodeFeatures(feat), band: Math.round(w * 100) / 100 };
+  } finally {
+    Object.assign(PARAMS, PROFILES.band); // los modos en vivo siguen con el perfil de banda
+  }
+}
+
+function decodeFeatures({ peaksPerFrame, tuning, onset, onsetHop, hopS, duration }) {
+  const frames = [];
+  const keyChroma = new Float64Array(12);
   for (const pk of peaksPerFrame) {
     const fr = chromaFromPeaks(pk, tuning);
     frames.push(fr);
     for (let i = 0; i < 12; i++) keyChroma[i] += fr.chroma[i];
   }
-  onProgress(1);
-  const hopS = hop / sr;
-  const tempo = estimateTempo(onset, oh / sr);
+  const tempo = estimateTempo(onset, onsetHop);
   // Decidir por pulsos: se suman las notas de cada pulso (un arpegio cuenta como acorde,
   // una nota de paso pesa poco). Sin pulso fiable, ventanas de medio segundo.
-  const duration = x.length / sr;
   const bounds = beatBounds(tempo?.beats, duration);
   const beatFrames = groupFrames(frames, hopS, bounds);
-  const decode = (key) => decodeChords(beatFrames, 1, { key, switchPenalty: 0.4, families: true })
+  const decode = (key) => decodeChords(beatFrames, 1, { key, switchPenalty: PARAMS.switchPenalty, families: true })
     .map((sg) => ({ start: bounds[sg.start], end: bounds[Math.min(bounds.length - 1, sg.end)], chord: sg.chord }));
   // tonalidad por cromagrama → acordes → tonalidad afinada con los acordes → acordes otra vez
   let key = detectKey(keyChroma);
@@ -649,6 +706,6 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
   chords = simplifySegments(chords, frames, hopS, key);
   // un acorde de menos de un pulso entre dos cambios suele ser el roce de la transición
   const beatLen = tempo ? 60 / tempo.bpm : 0.5;
-  chords = mergeShortSegments(chords, Math.max(0.6, beatLen * 1.1));
-  return { version: ANALYSIS_VERSION, duration: x.length / sr, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
+  chords = mergeShortSegments(chords, Math.max(0.6, beatLen * PARAMS.minSegBeats));
+  return { version: ANALYSIS_VERSION, duration, chords, key, tuning: Math.round(tuning), bpm: tempo?.bpm ?? null, beats: tempo?.beats ?? [] };
 }

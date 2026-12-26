@@ -1,6 +1,6 @@
 // Pantalla «Acordes»: tocar en vivo, escuchar una canción por el micro y analizar archivos.
-import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, ANALYSIS_VERSION, detectKey, keyFromChords, keySignature, chordShare, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js?v=18';
-import { guitarSvg, pianoSvg } from './chordshapes.js?v=18';
+import { chordName, keyName, chordNotes, chromaFromDb, chordScores, bestChord, preferSimple, sameChord, sameFamily, analyzeSong, ANALYSIS_VERSION, detectKey, keyFromChords, keySignature, chordShare, ChordTracker, tuningOf, tuningCents, templateIndex } from './chords.js?v=19';
+import { guitarSvg, pianoSvg } from './chordshapes.js?v=19';
 
 export function initChords({ $, engine, settings, saveSettings, toast, db, esc, startMic, isActive, onPractice = () => {} }) {
   const notation = () => settings.notation;

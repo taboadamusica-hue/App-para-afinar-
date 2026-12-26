@@ -87,3 +87,7 @@ Sin Mac: GitHub → Actions → **iOS** compila la app y, con los secretos de Ap
 - `js/app.js` — interfaz.
 
 > La emoción es una estimación heurística (volumen, timbre, ritmo, contorno melódico y escala): orientación, no juicio absoluto.
+
+## Créditos
+
+El reconocimiento de acordes se ha ajustado y medido con [GuitarSet](https://zenodo.org/records/3371780) (Xi et al., ISMIR 2018, CC BY 4.0).
