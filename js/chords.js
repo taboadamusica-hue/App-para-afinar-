@@ -155,11 +155,18 @@ export function chordScores({ chroma, bass }, key = null, keyBonus = 0.045) {
   // Peso del bajo según lo claro que suene: si una nota domina el grave, decide la raíz.
   // Así un La cantado sobre un Do (La-Do-Mi-Sol, idéntico a Lam7) no gana al Do si el bajo hace Do.
   const conc = bSum > 0 ? Math.max(...b) / bSum : 0;
-  const bassW = 0.12 + 0.3 * conc;
+  const bassW = 0.08 + 0.2 * conc;
   return TEMPLATES.map((t) => {
     let s = 0;
     for (let i = 0; i < 12; i++) s += c[i] * t.v[i];
-    const bassBoost = bSum > 0 ? bassW * b[t.root] : 0;
+    // El bajo refuerza la raíz y, a medias, cualquier otra nota del acorde (inversiones):
+    // un Fa con Do en el bajo (Fa/Do) puede ganar a Do si arriba suena Fa-La-Do.
+    let bassBoost = 0;
+    if (bSum > 0) {
+      bassBoost = b[t.root];
+      for (const iv of CHORD_TYPES[t.type].iv) if (iv !== 0) bassBoost += 0.5 * b[(t.root + iv) % 12];
+      bassBoost *= bassW;
+    }
     // Los disminuidos son cromáticos de paso (llevan a un acorde medio tono arriba):
     // reciben medio empujón aunque no sean de la tonalidad, para no perder siempre.
     const keyBoost = !key ? 0 : inKey(t, key) ? keyBonus : t.type === 'dim7' || t.type === 'dim' ? keyBonus * 0.6 : 0;
@@ -241,18 +248,33 @@ export function preferSimple(best, margin = 0.03) {
  * @param frames [{chroma,bass,energy}]  @param hop segundos por frame
  * @returns [{start,end,chord:{root,type}|null}]
  */
-export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14, silence = null, key = null } = {}) {
+export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14, silence = null, key = null, families = false } = {}) {
   if (!frames.length) return [];
   const energies = frames.map((f) => f.energy).sort((a, b) => a - b);
   const silenceThr = silence ?? Math.max(1e-9, energies[Math.floor(energies.length * 0.5)] * 0.02);
-  const S = N_STATES, NC = S - 1, T = frames.length;
+  // Con `families`, se decide primero el acorde (raíz + familia: Do, Do7, Do6… son «Do») y
+  // después, con el tramo entero, el matiz. Así las variantes no compiten entre sí.
+  const NS = families ? 12 * FAM_LIST.length : TEMPLATES.length;
+  const S = NS + 1, NC = S - 1, T = frames.length;
   const back = new Uint16Array(T * S);
   let prev = new Float64Array(S);
   for (let t = 0; t < T; t++) {
     const quiet = frames[t].energy < silenceThr;
     const sc = quiet ? null : chordScores(frames[t], key);
     const emit = new Float64Array(S);
-    for (let s = 0; s < NC; s++) emit[s] = quiet ? -6 : sharpness * sc[s];
+    if (families && !quiet) {
+      emit.fill(-Infinity, 0, NS);
+      for (let k = 0; k < TEMPLATES.length; k++) {
+        const { root, type } = TEMPLATES[k];
+        const st = familyState(root, type);
+        if (sc[k] * sharpness > emit[st]) emit[st] = sc[k] * sharpness;
+        // sin tercera (sus2, sus4, quinta) no es ni mayor ni menor: también vale para la familia menor
+        if (NO_THIRD.has(type)) {
+          const sm = root * FAM_LIST.length + 1;
+          if (sc[k] * sharpness > emit[sm]) emit[sm] = sc[k] * sharpness;
+        }
+      }
+    } else for (let s = 0; s < NS; s++) emit[s] = quiet ? -6 : sharpness * sc[s];
     emit[NC] = quiet ? 0 : sharpness * 0.55;
     if (t === 0) { prev = emit; continue; }
     // mejor estado anterior (para transiciones con cambio)
@@ -274,16 +296,34 @@ export function decodeChords(frames, hop, { switchPenalty = 0.9, sharpness = 14,
   const segs = [];
   for (let t = 0; t < T; t++) {
     const st = path[t];
-    const chord = st === NC ? null : { root: TEMPLATES[st].root, type: TEMPLATES[st].type };
+    const chord = st === NC ? null : families ? { root: Math.floor(st / FAM_LIST.length), fam: FAM_LIST[st % FAM_LIST.length] } : { root: TEMPLATES[st].root, type: TEMPLATES[st].type };
     const last = segs[segs.length - 1];
-    if (last && sameChord(last.chord, chord)) last.end = (t + 1) * hop;
-    else segs.push({ start: t * hop, end: (t + 1) * hop, chord });
+    const same = families ? (last && ((last.chord === null && chord === null) || (last.chord && chord && last.chord.root === chord.root && last.chord.fam === chord.fam))) : last && sameChord(last.chord, chord);
+    if (same) { last.end = (t + 1) * hop; last.t1 = t + 1; }
+    else segs.push({ start: t * hop, end: (t + 1) * hop, chord, t0: t, t1: t + 1 });
   }
-  return mergeShort(segs, 0.35);
+  if (!families) return mergeShort(segs.map(({ t0, t1, ...sg }) => sg), 0.35);
+  // matiz de cada tramo: el tipo de la familia que mejor encaja con todas sus notas
+  return segs.map(({ t0, t1, ...sg }) => {
+    if (!sg.chord) return sg;
+    const chroma = new Float64Array(12), bass = new Float64Array(12);
+    for (let t = t0; t < t1; t++) for (let k = 0; k < 12; k++) { chroma[k] += frames[t].chroma[k]; bass[k] += frames[t].bass[k]; }
+    const sc = chordScores({ chroma, bass }, key);
+    let bestType = null, bestSc = -Infinity;
+    for (const type of TYPE_ORDER) {
+      if (FAMILY[type] !== sg.chord.fam) continue;
+      const v = sc[templateIndex(sg.chord.root, type)];
+      if (v > bestSc) { bestSc = v; bestType = type; }
+    }
+    return { ...sg, chord: { root: sg.chord.root, type: bestType } };
+  });
 }
 
 // Familias: mismo acorde con distinto «matiz» (séptima, suspensión…)
 const FAMILY = { maj: 'M', '7': 'M', maj7: 'M', sus2: 'M', sus4: 'M', '5': 'M', '6': 'M', aug: 'A', min: 'm', m7: 'm', dim: 'd', dim7: 'd', m7b5: 'd' };
+const FAM_LIST = ['M', 'm', 'd', 'A'];
+const NO_THIRD = new Set(['sus2', 'sus4', '5']);
+const familyState = (root, type) => root * FAM_LIST.length + FAM_LIST.indexOf(FAMILY[type]);
 /** ¿Son el mismo acorde salvo el matiz? (Lam y Lam7, Sol y Sol7, Sidim y Sidim7…) */
 export const sameFamily = (a, b) => !!a && !!b && a.root === b.root && FAMILY[a.type] === FAMILY[b.type];
 
@@ -518,7 +558,7 @@ export function snapToBeats(segs, beats) {
  * @param {(p:number)=>void} [onProgress]
  */
 /** Versión del análisis de canciones: si sube, las canciones guardadas ofrecen volver a analizarse. */
-export const ANALYSIS_VERSION = 4;
+export const ANALYSIS_VERSION = 5;
 
 export async function analyzeSong(x, sr, onProgress = () => {}) {
   const N = sr > 30000 ? 8192 : 4096, hop = N / 2;
@@ -561,7 +601,7 @@ export async function analyzeSong(x, sr, onProgress = () => {}) {
   const duration = x.length / sr;
   const bounds = beatBounds(tempo?.beats, duration);
   const beatFrames = groupFrames(frames, hopS, bounds);
-  const decode = (key) => decodeChords(beatFrames, 1, { key, switchPenalty: 1.1 })
+  const decode = (key) => decodeChords(beatFrames, 1, { key, switchPenalty: 0.4, families: true })
     .map((sg) => ({ start: bounds[sg.start], end: bounds[Math.min(bounds.length - 1, sg.end)], chord: sg.chord }));
   // tonalidad por cromagrama → acordes → tonalidad afinada con los acordes → acordes otra vez
   let key = detectKey(keyChroma);

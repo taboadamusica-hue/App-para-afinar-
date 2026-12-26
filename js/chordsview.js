@@ -289,6 +289,7 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
     if (url) URL.revokeObjectURL(url);
     url = URL.createObjectURL(rec.audio);
     audio.src = url;
+    paintTransport();
     audio.playbackRate = 1;
     $('#chSpeed').value = '1';
     capoSel.value = String(rec.capo || 0);
@@ -365,7 +366,30 @@ export function initChords({ $, engine, settings, saveSettings, toast, db, esc, 
       tl.querySelector(`[data-k="${i}"]`)?.classList.add('on');
     }
     placeHead(t);
+    $('#chTime').textContent = fmt(t);
   }
+
+  // ---------- Controles propios: reproducir/pausa, ±5 s y tiempo ----------
+  // (el reproductor del navegador no siempre cambia su símbolo; este sí, siempre)
+  const playBtn = $('#chPlay');
+  function paintTransport() {
+    const playing = !audio.paused;
+    playBtn.innerHTML = `<svg><use href="#i-${playing ? 'pause' : 'play'}"/></svg>`;
+    playBtn.classList.toggle('is-play', !playing);
+    playBtn.setAttribute('aria-label', playing ? 'Pausa' : 'Reproducir');
+    $('#chDur').textContent = fmt(song?.result?.duration || audio.duration || 0);
+  }
+  playBtn.onclick = () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); };
+  const skip = (d) => {
+    const dur = song?.result?.duration || audio.duration || 0;
+    audio.currentTime = Math.max(0, Math.min(dur - 0.05, (audio.currentTime || 0) + d));
+    Object.assign(clock, { raw: audio.currentTime, base: audio.currentTime, at: performance.now(), shown: audio.currentTime });
+    userUntil = 0;
+    paintSong();
+  };
+  $('#chBack').onclick = () => skip(-5);
+  $('#chFwd').onclick = () => skip(5);
+  for (const ev of ['play', 'pause', 'ended', 'loadedmetadata']) audio.addEventListener(ev, paintTransport);
 
   // ---------- Reloj suave de reproducción ----------
   // audio.currentTime se actualiza a trompicones (en Safari ~4 veces/s). En cada fotograma se
