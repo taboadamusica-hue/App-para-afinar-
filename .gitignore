@@ -6,3 +6,7 @@ www/
 
 # Enlace que Capacitor regenera en cada «cap sync» (apunta a node_modules)
 ios/App/CapApp-SPM/symlinks/
+
+# Audios de la prueba de precisión: no se suben (derechos de autor)
+bench/audio/
+bench/drafts/
