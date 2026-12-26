@@ -3,3 +3,6 @@
 .impeccable/config.local.json
 node_modules/
 www/
+
+# Enlace que Capacitor regenera en cada «cap sync» (apunta a node_modules)
+ios/App/CapApp-SPM/symlinks/
