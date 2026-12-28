@@ -1,7 +1,7 @@
 // Service worker: funciona sin conexión.
-const CACHE = 'musicman-v19';
-const ASSETS = ['./', 'index.html', 'styles.css?v=19', 'manifest.webmanifest', 'icons/favicon-ondam.svg', 'icons/ondam-32.png', 'icons/apple-touch-ondam.png', 'privacy.html', 'support.html', 'fonts/figtree-latin.woff2',
-  'js/app.js?v=19', 'js/pitch.js?v=19', 'js/analysis.js?v=19', 'js/audio.js?v=19', 'js/db.js?v=19', 'js/draw.js?v=19', 'js/tracker.js?v=19', 'js/fft.js?v=19', 'js/chords.js?v=19', 'js/chordshapes.js?v=19', 'js/chordsview.js?v=19', 'js/metronome.js?v=19', 'js/metroview.js?v=19', 'js/native.js?v=19'];
+const CACHE = 'musicman-v20';
+const ASSETS = ['./', 'index.html', 'styles.css?v=20', 'manifest.webmanifest', 'icons/favicon-ondam.svg', 'icons/ondam-32.png', 'icons/apple-touch-ondam.png', 'privacy.html', 'support.html', 'licenses.html', 'fonts/figtree-latin.woff2',
+  'js/app.js?v=20', 'js/pitch.js?v=20', 'js/analysis.js?v=20', 'js/audio.js?v=20', 'js/db.js?v=20', 'js/draw.js?v=20', 'js/tracker.js?v=20', 'js/fft.js?v=20', 'js/chords.js?v=20', 'js/chordshapes.js?v=20', 'js/chordsview.js?v=20', 'js/metronome.js?v=20', 'js/metroview.js?v=20', 'js/native.js?v=20'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

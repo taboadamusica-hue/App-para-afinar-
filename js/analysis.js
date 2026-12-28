@@ -3,7 +3,7 @@
 //
 // Formato de frame: { t: segundos, f: Hz (0 = sin voz), c: claridad 0..1, a: RMS, b: centroide espectral Hz }
 
-import { freqToMidi, nearestScaleMidi, noteName } from './pitch.js?v=19';
+import { freqToMidi, nearestScaleMidi, noteName } from './pitch.js?v=20';
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const mean = (arr) => (arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : 0);

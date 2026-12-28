@@ -13,7 +13,7 @@ const q = `?v=${v}`;
 
 const edit = (file, fn) => { const s = readFileSync(file, 'utf8'); const out = fn(s); if (out !== s) writeFileSync(file, out); };
 
-for (const page of ['index.html', 'privacy.html', 'support.html']) {
+for (const page of ['index.html', 'privacy.html', 'support.html', 'licenses.html']) {
   edit(page, (s) => s.replace(/(href="styles\.css)(\?v=\d+)?"/g, `$1${q}"`).replace(/(src="js\/app\.js)(\?v=\d+)?"/g, `$1${q}"`));
 }
 for (const f of readdirSync('js').filter((n) => n.endsWith('.js'))) {

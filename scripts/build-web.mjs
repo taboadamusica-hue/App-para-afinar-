@@ -3,9 +3,10 @@
 import { cpSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 
 const OUT = 'www';
-const FILES = ['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'privacy.html', 'support.html'];
+const FILES = ['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'privacy.html', 'support.html', 'licenses.html'];
 const DIRS = ['js', 'fonts', 'icons'];
 
+await import('./licenses.mjs'); // regenera licenses.html con las dependencias actuales
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);
 for (const f of FILES) if (existsSync(f)) cpSync(f, `${OUT}/${f}`);
