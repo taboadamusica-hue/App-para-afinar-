@@ -45,3 +45,5 @@ GuitarSet no tiene bajista ni voz, así que solo ajusta el perfil «solo» (`PRO
 | Ahora (perfiles band/solo, tempo nuevo) | 70,4 % | 72,7 % | 72 % | 78 % |
 
 Por estilos (las 180): rock 91 %, cantautor 90 %, bossa nova 75 %, jazz 68 %, funk 55 %.
+
+Experimentos: [Basic Pitch como detector de notas](basic-pitch.md) (no se incorpora).

@@ -1,12 +1,12 @@
 // MUSIC MAN — interfaz principal.
-import { freqToMidi, midiToFreq, noteName, nearestScaleMidi, nearestString, NOTE_NAMES, SCALES, GUITAR_TUNINGS, VOICE_TYPES, voiceType, suggestVoiceTypes } from './pitch.js?v=20';
-import { analyzeTake, scoreSustain, scoreSequence, EMOTION_LIST } from './analysis.js?v=20';
-import { MicEngine } from './audio.js?v=20';
-import * as db from './db.js?v=20';
-import { initChords } from './chordsview.js?v=20';
-import { initMetronome } from './metroview.js?v=20';
-import { haptic, isNative, initNative } from './native.js?v=20';
-import { drawRoll, drawChart, circumplexSvg, errColor, drawSpectrum, drawSpectrogramColumn, clearSpectrogram, spectrumPeak } from './draw.js?v=20';
+import { freqToMidi, midiToFreq, noteName, nearestScaleMidi, nearestString, NOTE_NAMES, SCALES, GUITAR_TUNINGS, VOICE_TYPES, voiceType, suggestVoiceTypes } from './pitch.js?v=21';
+import { analyzeTake, scoreSustain, scoreSequence, EMOTION_LIST } from './analysis.js?v=21';
+import { MicEngine } from './audio.js?v=21';
+import * as db from './db.js?v=21';
+import { initChords } from './chordsview.js?v=21';
+import { initMetronome } from './metroview.js?v=21';
+import { haptic, isNative, initNative } from './native.js?v=21';
+import { drawRoll, drawChart, circumplexSvg, errColor, drawSpectrum, drawSpectrogramColumn, clearSpectrogram, spectrumPeak } from './draw.js?v=21';
 
 // ---------- Ajustes ----------
 const DEFAULTS = { notation: 'latin', a4: 440, sensitivity: 5, saveAudio: true, tunerKey: 0, tunerScale: 'chromatic', exRoot: 57, guitarTuning: 'standard', spRange: 'voice', spHold: true, voiceType: null, voicePrompted: false };

@@ -1,7 +1,7 @@
 // Motor de micrófono: captura, detección de tono por frame, grabación y tonos de referencia.
-import { detectPitch, rms, midiToFreq } from './pitch.js?v=20';
-import { spectralCentroid } from './analysis.js?v=20';
-import { PitchTracker } from './tracker.js?v=20';
+import { detectPitch, rms, midiToFreq } from './pitch.js?v=21';
+import { spectralCentroid } from './analysis.js?v=21';
+import { PitchTracker } from './tracker.js?v=21';
 
 export class MicEngine {
   constructor(getSettings) {

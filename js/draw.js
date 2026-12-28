@@ -1,5 +1,5 @@
 // Dibujo en canvas: rollo de piano tipo "Melodyne", gráficas y anillos.
-import { noteName, SCALES } from './pitch.js?v=20';
+import { noteName, SCALES } from './pitch.js?v=21';
 
 export const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 

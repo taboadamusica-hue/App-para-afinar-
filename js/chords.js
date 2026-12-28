@@ -3,7 +3,7 @@
 // Método: cromagrama (energía de las 12 notas) → comparación con plantillas de acordes
 // (incluyendo armónicos) + bajo → suavizado temporal con Viterbi. Tonalidad con perfiles
 // de Krumhansl-Schmuckler. Tempo por autocorrelación de la envolvente de ataques.
-import { magnitudeSpectrum } from './fft.js?v=20';
+import { magnitudeSpectrum } from './fft.js?v=21';
 
 /**
  * Parámetros del reconocimiento, en dos perfiles (ver bench/):
@@ -680,14 +680,13 @@ export function chordsFromFeatures(feat) {
   }
 }
 
-function decodeFeatures({ peaksPerFrame, tuning, onset, onsetHop, hopS, duration }) {
-  const frames = [];
+function decodeFeatures({ peaksPerFrame, tuning, onset, onsetHop, hopS, duration, noteFrames, noteHop }) {
+  // noteFrames: cromas ya calculados por otro detector de notas (p. ej. una red neuronal), con su paso
+  let frames = noteFrames;
+  if (frames) hopS = noteHop;
+  else frames = peaksPerFrame.map((pk) => chromaFromPeaks(pk, tuning));
   const keyChroma = new Float64Array(12);
-  for (const pk of peaksPerFrame) {
-    const fr = chromaFromPeaks(pk, tuning);
-    frames.push(fr);
-    for (let i = 0; i < 12; i++) keyChroma[i] += fr.chroma[i];
-  }
+  for (const fr of frames) for (let i = 0; i < 12; i++) keyChroma[i] += fr.chroma[i];
   const tempo = estimateTempo(onset, onsetHop);
   // Decidir por pulsos: se suman las notas de cada pulso (un arpegio cuenta como acorde,
   // una nota de paso pesa poco). Sin pulso fiable, ventanas de medio segundo.
